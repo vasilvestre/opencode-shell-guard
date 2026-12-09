@@ -10,8 +10,13 @@
 // 2. Stop a repeated command. One session ran the same grep 4,131 times.
 //    The 4th identical command in a row is replaced by a failing message the
 //    model reads, so the loop cannot continue.
+// 3. Move `cd X && rest` into the tool's cwd. "70% of shell calls start with cd"
+//    was written in two instruction files and obeyed on 23% of them; a hook is
+//    obeyed on all. A prefix `cd` also hides the real command from rtk and from
+//    the permission rules, which match on the first word.
 
 import { execFileSync } from 'node:child_process'
+import { resolve } from 'node:path'
 
 const REPEAT_LIMIT = 3
 const RESET_AFTER_MS = 120_000
@@ -38,6 +43,15 @@ export function rewrite(command) {
   }
 }
 
+export function extractCwd(command, dir) {
+  const m = /^cd\s+(['"]?)([^\s'";&|]+)\1\s*&&\s*([\s\S]+)$/.exec(command)
+  if (!m) return null
+  const target = m[2]
+  // $, a backtick, a glob or ~ would change meaning once moved out of the shell.
+  if (target === '-' || /[$`*?~]/.test(target)) return null
+  return { cwd: resolve(dir, target), command: m[3] }
+}
+
 export function repeated(previous, command, now) {
   if (!previous) return { command, count: 1, at: now }
   if (previous.command !== command || now - previous.at > RESET_AFTER_MS) {
@@ -53,8 +67,15 @@ export default {
       if (typeof event.command !== 'string' || event.command.length === 0) return
 
       const dir = event.cwd ?? ctx.location.directory
-      const next = repeated(lastByDir.get(dir), event.command, Date.now())
-      lastByDir.set(dir, next)
+      const moved = extractCwd(event.command, dir)
+      if (moved) {
+        // A missing directory fails the spawn, as the `cd` would have failed.
+        event.cwd = moved.cwd
+        event.command = moved.command
+      }
+
+      const next = repeated(lastByDir.get(event.cwd ?? dir), event.command, Date.now())
+      lastByDir.set(event.cwd ?? dir, next)
 
       if (next.count > REPEAT_LIMIT) {
         event.command = `printf '%s\\n' '${LOOP_MESSAGE}' >&2; exit 1`

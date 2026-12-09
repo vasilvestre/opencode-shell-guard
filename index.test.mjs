@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { repeated, rewrite } from './index.js'
+import { extractCwd, repeated, rewrite } from './index.js'
 
 test('counts identical commands', () => {
   let s
@@ -27,4 +27,19 @@ test('leaves rtk commands alone', () => {
 
 test('unknown and missing commands pass through', () => {
   assert.equal(rewrite('some-command-that-does-not-exist --x'), 'some-command-that-does-not-exist --x')
+})
+
+test('a leading cd becomes the cwd', () => {
+  assert.deepEqual(extractCwd('cd /tmp && ls -la', '/repo'), { cwd: '/tmp', command: 'ls -la' })
+  assert.deepEqual(extractCwd('cd sub&&git status', '/repo'), { cwd: '/repo/sub', command: 'git status' })
+})
+
+test('a cd that a shell must evaluate stays', () => {
+  assert.equal(extractCwd('cd "$HOME/x" && ls', '/repo'), null)
+  assert.equal(extractCwd('cd ~/x && ls', '/repo'), null)
+  assert.equal(extractCwd('cd - && ls', '/repo'), null)
+  assert.equal(extractCwd('cd * && ls', '/repo'), null)
+  assert.equal(extractCwd('cd "my dir" && ls', '/repo'), null)
+  assert.equal(extractCwd('ls && cd /tmp', '/repo'), null)
+  assert.equal(extractCwd('cd /tmp; ls', '/repo'), null)
 })
