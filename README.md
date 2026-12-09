@@ -20,6 +20,20 @@ Two jobs on one hook, `ctx.shell.hook("create.before")`:
 
 ## Install
 
+From npm:
+
+```bash
+opencode plugin add @vasilvestre/opencode-shell-guard
+```
+
+```jsonc
+{
+  "plugins": ["@vasilvestre/opencode-shell-guard"]
+}
+```
+
+Or from a clone of the plugin:
+
 ```jsonc
 {
   "plugins": ["./plugins/opencode-shell-guard"]
