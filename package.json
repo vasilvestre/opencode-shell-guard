@@ -12,8 +12,14 @@
   "exports": {
     ".": "./index.js"
   },
-  "files": ["index.js", "README.md"],
+  "files": [
+    "index.js",
+    "README.md"
+  ],
   "engines": {
     "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test index.test.mjs"
   }
 }
