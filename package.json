@@ -1,0 +1,19 @@
+{
+  "name": "@vasilvestre/opencode-shell-guard",
+  "version": "1.0.0",
+  "description": "Rewrites shell commands through rtk and stops repeated commands in OpenCode v2.",
+  "license": "MIT",
+  "author": {
+    "name": "vasilvestre",
+    "url": "https://github.com/vasilvestre"
+  },
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js"
+  },
+  "files": ["index.js", "README.md"],
+  "engines": {
+    "node": ">=20"
+  }
+}
