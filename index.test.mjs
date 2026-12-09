@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { extractCwd, repeated, rewrite } from './index.js'
+import { editsInPlace, extractCwd, guardChain, repeated, rewrite, splitChain, toRipgrep } from './index.js'
 
 test('counts identical commands', () => {
   let s
@@ -42,4 +42,63 @@ test('a cd that a shell must evaluate stays', () => {
   assert.equal(extractCwd('cd "my dir" && ls', '/repo'), null)
   assert.equal(extractCwd('ls && cd /tmp', '/repo'), null)
   assert.equal(extractCwd('cd /tmp; ls', '/repo'), null)
+})
+
+test('grep becomes rg and drops -r', () => {
+  assert.equal(toRipgrep('grep -rn foo src'), 'rg -n foo src')
+  assert.equal(toRipgrep('grep -r foo .'), 'rg foo .')
+  assert.equal(toRipgrep('grep --recursive -i foo .'), 'rg -i foo .')
+})
+
+test('grep keeps its pipe and its quoting', () => {
+  assert.equal(toRipgrep("grep -rn 'a b' src | head -5"), "rg -n 'a b' src | head -5")
+  assert.equal(toRipgrep('grep -c ERROR log.txt'), 'rg -c ERROR log.txt')
+})
+
+test('grep flags rg does not share are left alone', () => {
+  assert.equal(toRipgrep('grep -P "a(?=b)" f'), 'grep -P "a(?=b)" f')
+  assert.equal(toRipgrep('grep -e foo f'), 'grep -e foo f')
+  assert.equal(toRipgrep('grep --perl-regexp foo f'), 'grep --perl-regexp foo f')
+  assert.equal(toRipgrep('ag foo'), 'ag foo')
+})
+
+test('--include becomes -g, --exclude becomes -g !', () => {
+  assert.equal(toRipgrep("grep -rn --include='*.ts' foo src"), "rg -n -g '*.ts' foo src")
+  assert.equal(toRipgrep("grep -rn --exclude='*.map' foo src"), "rg -n -g '!*.map' foo src")
+})
+
+test('sed -i is caught, sed reading is not', () => {
+  assert.equal(editsInPlace('sed -i s/a/b/ x'), true)
+  assert.equal(editsInPlace('sed -i.bak -e s/a/b/ x'), true)
+  assert.equal(editsInPlace('sed -n -i s/a/b/ x'), true)
+  assert.equal(editsInPlace('sed -ni s/a/b/ x'), true)
+  assert.equal(editsInPlace('sed -n 1,5p x'), false)
+  assert.equal(editsInPlace('sed --in-place s/a/b/ x'), true)
+})
+
+test('a chain keeps its operators and its quoted separators', () => {
+  assert.deepEqual(splitChain("a && b | c; d || e"), [
+    { text: 'a ', sep: ' && ' },
+    { text: ' b ', sep: ' | ' },
+    { text: ' c', sep: '; ' },
+    { text: ' d ', sep: ' || ' },
+    { text: ' e', sep: '' },
+  ])
+  assert.deepEqual(splitChain("grep -rn 'a && b' f"), [{ text: "grep -rn 'a && b' f", sep: '' }])
+})
+
+test('every segment of a chain gets rewritten, not only the first', () => {
+  assert.equal(guardChain('git status && grep -rn foo src'), 'git status && rg -n foo src')
+  assert.equal(guardChain('grep -c a f; grep -c b f'), 'rg -c a f; rg -c b f')
+  assert.equal(guardChain('rg -n foo src'), 'rg -n foo src')
+})
+
+test('sed -i is blocked even in the middle of a chain', () => {
+  const out = guardChain('make && sed -i s/a/b/ x && make')
+  assert.match(out, /^make && \{ printf .*edit tool.*; \} && make$/)
+  assert.match(out, /exit 1/)
+})
+
+test('a substitution keeps the command untouched', () => {
+  assert.equal(guardChain('x=$(grep -c a f); echo $x'), 'x=$(grep -c a f); echo $x')
 })

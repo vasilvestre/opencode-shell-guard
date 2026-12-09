@@ -3,14 +3,15 @@
 ## What this repo ships
 
 One OpenCode v2 plugin with no tools. It hooks `ctx.shell.hook("create.before")`
-and does two things to each shell command: it rewrites the command through `rtk`,
-and it stops a command the model repeats.
+and does four things to each shell command: it moves a prefix `cd` into the tool
+cwd, it rewrites `grep` to `rg` segment by segment, it refuses `sed -i`, and it
+stops a command the model repeats. Everything else goes through `rtk`.
 
 ## Layout
 
 | File | Role |
 | --- | --- |
-| `index.js` | `rewrite(command)`, `repeated(previous, command, now)`, the hook |
+| `index.js` | `guardChain`, `toRipgrep`, `editsInPlace`, `splitChain`, `extractCwd`, `repeated`, `rewrite`, the hook |
 | `index.test.mjs` | The whole test suite, `node --test` |
 
 ## Hard rules
@@ -26,6 +27,15 @@ and it stops a command the model repeats.
 - `rtk` missing, slow to answer or printing garbage must all leave the command
   unchanged. `rewrite` catches everything on purpose.
 - No dependency outside `node:` builtins.
+- The guard walks every segment of a chain, split on `&&`, `||`, `|` and `;`, and
+  leaves a command containing `$(...)` or a backtick untouched. Do not narrow it
+  back to the first word: that reached 1 725 `grep` calls where the chain reaches
+  19 976.
+- A flag ripgrep reads differently must leave the whole segment unchanged.
+  `toRipgrep` returns its input on any flag outside `GREP_SHORT` and outside the
+  two `--include`/`--exclude` mappings.
+- `rg` respects `.gitignore` and `grep -r` does not. This is a documented behavior
+  change, not a bug: it keeps the shell path consistent with the `grep` tool.
 
 ## Before you commit
 

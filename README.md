@@ -1,22 +1,87 @@
 # opencode-shell-guard
 
-Routes every shell command through `rtk` and stops repeated commands in OpenCode v2.
+Fixes the shell commands an agent keeps getting wrong, and stops repeated commands,
+in OpenCode v2. One hook, `ctx.shell.hook("create.before")`, four jobs.
 
-Two jobs on one hook, `ctx.shell.hook("create.before")`:
+Each job exists because a sentence in `AGENTS.md` was measured and ignored. Where a
+measurement is quoted below, it comes from 24 720 shell calls in seventeen days of
+OpenCode v2 sessions.
 
-1. **rtk rewrite.** Each command goes through `rtk hook opencode "<cmd>"`. rtk answers
-   `{}` when a rewrite would change what the permission rules decide, so a rewrite never
-   widens what may run. Heredocs and multi-line scripts pass through unchanged.
-2. **Loop breaker.** The 4th identical command in a row, in the same directory, within
-   120 seconds, is replaced by a failing message the model reads:
+## What it does
 
-   ```text
-   shell-guard: same command ran 3 times in a row. Stop repeating it. Use one bounded
-   wait loop (timeout 300 bash -c "until CHECK; do sleep 5; done"), change the command,
-   or report the blocker to the user.
-   ```
+### 1. `grep` becomes `rg`
 
-   A different command or a two-minute gap resets the count.
+Every `grep` segment of a command becomes `rg`, with `-r` dropped because ripgrep
+recurses by default and `--include` turned into `-g`. A flag that ripgrep reads
+differently leaves the command untouched, so `-P`, `-e` and `--perl-regexp` still run
+as `grep`.
+
+The hook reads the whole command, not only its first word: `cd x && grep -r` and
+`make; grep -n` are both rewritten, segment by segment.
+
+On the measured sessions this reaches 19 976 `grep` calls. 1 663 more keep their
+`grep` because they use a flag ripgrep does not share.
+
+Two differences you must know before you install it:
+
+- `rg` respects `.gitignore`, `grep -r` does not. A search for something inside
+  `node_modules` or `vendor` returns nothing where `grep` found it. This is the same
+  default the `grep` tool uses, so the results stay consistent with the tool path.
+- `rg` prints a column number and sorts its output.
+
+### 2. `sed -i` is refused
+
+`sed -i` rewrites a file with no diff and no undo, and the `edit` tool exists. The
+command is replaced by a message the model reads:
+
+```text
+shell-guard: sed -i rewrites a file with no diff and no undo. Use the edit tool with
+oldString and newString instead.
+```
+
+The replacement runs as `{ ...; exit 1; }`, so a chain like `a && sed -i ... && b`
+still stops at `b`.
+
+Measured: 198 in-place calls in seventeen days, 160 of which the hook reaches. The
+other 38 sit inside `$(...)` or a backtick, which the hook leaves alone.
+
+### 3. `cd x && rest` moves into the tool's cwd
+
+The tool call carries a `cwd` field, so the `cd` becomes a field instead of a command
+prefix. A prefix `cd` also hides the real command from rtk and from the permission
+rules, which match on the first word.
+
+Measured: "always run commands from the right directory" appeared in two instruction
+files and was obeyed on 23% of commands.
+
+### 4. Repeated commands stop
+
+The 4th identical command in a row, in the same directory, within 120 seconds, is
+replaced by a failing message. A different command or a two-minute gap resets the
+count.
+
+```text
+shell-guard: same command ran 3 times in a row. Stop repeating it. Use one bounded
+wait loop (timeout 300 bash -c "until CHECK; do sleep 5; done"), change the command,
+or report the blocker to the user.
+```
+
+Measured: one session ran the same `grep` 4 131 times.
+
+### 5. Everything else goes through `rtk`
+
+Each remaining command goes through `rtk hook opencode "<cmd>"`. rtk answers `{}` when
+a rewrite would change what the permission rules decide, so a rewrite never widens what
+may run. Heredocs and multi-line scripts pass through unchanged. A command the guard
+already rewrote skips rtk, so nothing is rewritten twice.
+
+## What it does not do
+
+- It does not turn a shell command into a tool call. A hook receives a string and
+  returns a string, so it can point `grep` at `rg`, never at the `grep` tool.
+- It does not touch commands containing `$(...)` or a backtick.
+- It does not rewrite `cat`, `ls`, `find` or `sed` reading. Those were measured and
+  left alone: `ls -la` needs what `glob` cannot show, and `sed -n 1,5p` is a read.
 
 ## Install
 
@@ -40,7 +105,7 @@ Or from a clone of the plugin:
 }
 ```
 
-Needs `rtk` on `PATH`. Without it, the rewrite silently does nothing and the loop
-breaker still works.
+Needs `rg` and `rtk` on `PATH`. Without `rg`, a rewritten command fails loudly. Without
+`rtk`, the last rewrite silently does nothing and everything else still works.
 
-Requires OpenCode 2. The plugin has no dependency.
+Requires OpenCode 2. The plugin has no dependency outside `node:` builtins.

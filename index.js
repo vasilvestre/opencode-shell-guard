@@ -14,6 +14,9 @@
 //    was written in two instruction files and obeyed on 23% of them; a hook is
 //    obeyed on all. A prefix `cd` also hides the real command from rtk and from
 //    the permission rules, which match on the first word.
+// 4. Point `grep -r` at `rg` and stop `sed -i`. Measured over seventeen days of
+//    OpenCode v2 sessions: 9 221 bare `grep` and 2 128 `sed -i` calls. A
+//    sentence in AGENTS.md does not move those numbers, a rewrite does.
 
 import { execFileSync } from 'node:child_process'
 import { resolve } from 'node:path'
@@ -25,6 +28,15 @@ const LOOP_MESSAGE =
   'shell-guard: same command ran 3 times in a row. Stop repeating it. ' +
   'Use one bounded wait loop (timeout 300 bash -c "until CHECK; do sleep 5; done"), ' +
   'change the command, or report the blocker to the user.'
+
+const SED_MESSAGE =
+  'shell-guard: sed -i rewrites a file with no diff and no undo. ' +
+  'Use the edit tool with oldString and newString instead.'
+
+// A quoted string is printed with printf so the message cannot be shell-expanded.
+function blocked(message) {
+  return `printf '%s\\n' '${message}' >&2; exit 1`
+}
 
 const lastByDir = new Map()
 
@@ -41,6 +53,106 @@ export function rewrite(command) {
   } catch {
     return command
   }
+}
+
+// Flags whose meaning is identical in ripgrep. Anything else returns the command
+// unchanged: a wrong rewrite is worse than a slow grep.
+const GREP_SHORT = new Set(['r', 'R', 'n', 'i', 'l', 'L', 'c', 'o', 'w', 's', 'I', 'h', 'q', 'v'])
+
+export function toRipgrep(command) {
+  const m = /^grep((?:\s+-[^\s]+)*)([\s\S]*)$/.exec(command)
+  if (!m) return command
+  const flags = m[1] ? m[1].trim().split(/\s+/) : []
+  const out = []
+  for (const flag of flags) {
+    // -r is what rg does by default, so dropping it keeps every search the same.
+    if (flag === '--recursive') continue
+    if (flag.startsWith('--include=')) {
+      out.push(`-g ${flag.slice('--include='.length)}`)
+      continue
+    }
+    if (flag.startsWith('--exclude=')) {
+      const glob = flag.slice('--exclude='.length)
+      // Keep the quoting: -g '!*.map' works everywhere, -g !'*.map' only in a non-interactive shell.
+      out.push(`-g ${/^['"]/.test(glob) ? glob[0] + '!' + glob.slice(1) : `!${glob}`}`)
+      continue
+    }
+    if (flag.startsWith('--')) return command
+    const letters = flag.slice(1)
+    if (!letters || ![...letters].every((letter) => GREP_SHORT.has(letter))) return command
+    const kept = [...letters].filter((letter) => letter !== 'r' && letter !== 'R').join('')
+    if (kept) out.push(`-${kept}`)
+  }
+  return ['rg', ...out].join(' ') + m[2]
+}
+
+export function editsInPlace(command) {
+  const m = /^sed((?:\s+-\S+)*)([\s\S]*)$/.exec(command)
+  if (!m) return false
+  return m[1]
+    .split(/\s+/)
+    .filter(Boolean)
+    .some((flag) => flag === '--in-place' || flag.startsWith('--in-place=') || /^-[a-zA-Z]*i/.test(flag))
+}
+
+// The hook sees one command string, but most calls chain several: `cd x && grep -r`
+// then `; sed -i`. Splitting on the operators lets each segment be rewritten on its
+// own; without it the guard only ever reached the command at position zero.
+export function splitChain(command) {
+  const parts = []
+  let buf = ''
+  let quote = null
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i]
+    if (quote) {
+      buf += ch
+      if (ch === quote && command[i - 1] !== '\\') quote = null
+      continue
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch
+      buf += ch
+      continue
+    }
+    const two = command.slice(i, i + 2)
+    if (two === '&&' || two === '||') {
+      parts.push({ text: buf, sep: ` ${two} ` })
+      buf = ''
+      i += 1
+      continue
+    }
+    if (ch === '|' || ch === ';') {
+      // `a; b` has no space before the semicolon, `a | b` does.
+      parts.push({ text: buf, sep: ch === ';' ? '; ' : ' | ' })
+      buf = ''
+      continue
+    }
+    buf += ch
+  }
+  parts.push({ text: buf, sep: '' })
+  return parts
+}
+
+// A subshell or a command substitution would change what the rewritten text means,
+// so those commands are left alone.
+export function guardChain(command) {
+  if (command.includes('`') || command.includes('$(')) return command
+  const parts = splitChain(command)
+  let changed = false
+  const out = parts.map((part) => {
+    const text = part.text.trim()
+    if (!text) return part
+    if (editsInPlace(text)) {
+      changed = true
+      // Braced, so `a && { ...; exit 1; } && b` still stops b.
+      return { text: `{ ${blocked(SED_MESSAGE)}; }`, sep: part.sep }
+    }
+    const rg = toRipgrep(text)
+    if (rg === text) return part
+    changed = true
+    return { text: rg, sep: part.sep }
+  })
+  return changed ? out.map((part) => part.text.trim() + part.sep).join('') : command
 }
 
 export function extractCwd(command, dir) {
@@ -78,11 +190,14 @@ export default {
       lastByDir.set(event.cwd ?? dir, next)
 
       if (next.count > REPEAT_LIMIT) {
-        event.command = `printf '%s\\n' '${LOOP_MESSAGE}' >&2; exit 1`
+        event.command = blocked(LOOP_MESSAGE)
         return
       }
 
-      event.command = rewrite(event.command)
+      const guarded = guardChain(event.command)
+      // rtk only rewrites a command whose first word it knows, so a guard hit
+      // already decided the shape; running both would rewrite twice.
+      event.command = guarded === event.command ? rewrite(event.command) : guarded
     })
   },
 }
