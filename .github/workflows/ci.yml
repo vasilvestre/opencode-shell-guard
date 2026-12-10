@@ -17,4 +17,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+      # The rewrite checks its flags against rg --help, so the runner needs rg.
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep
+      - run: rg --version
       - run: npm test
