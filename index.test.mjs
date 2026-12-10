@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { editsInPlace, extractCwd, guardChain, repeated, rewrite, splitChain, toRipgrep } from './index.js'
+import { editsInPlace, extractCwd, guardChain, repeated, rewrite, rgLongFlags, splitChain, toRipgrep } from './index.js'
 
 test('counts identical commands', () => {
   let s
@@ -101,4 +101,28 @@ test('sed -i is blocked even in the middle of a chain', () => {
 
 test('a substitution keeps the command untouched', () => {
   assert.equal(guardChain('x=$(grep -c a f); echo $x'), 'x=$(grep -c a f); echo $x')
+})
+
+test('a file filter after the pattern is moved too', () => {
+  assert.equal(toRipgrep('grep -rn foo --include="*.ts" src'), 'rg -n foo -g "*.ts" src')
+  assert.equal(toRipgrep('grep -rn foo --include "*.ts" src'), 'rg -n foo -g "*.ts" src')
+  assert.equal(toRipgrep('grep -rn foo src --exclude="*.map"'), 'rg -n foo src -g "!*.map"')
+})
+
+test('a flag rg reads differently keeps the command on grep', () => {
+  assert.equal(toRipgrep('grep -h foo f'), 'grep -h foo f')
+  assert.equal(toRipgrep('grep -L foo f'), 'grep -L foo f')
+  assert.equal(toRipgrep('grep --binary-files=text foo f'), 'grep --binary-files=text foo f')
+  assert.equal(toRipgrep('grep -rn foo --exclude-dir=node_modules src'), 'grep -rn foo --exclude-dir=node_modules src')
+})
+
+test('every long flag in a rewrite is one rg accepts', () => {
+  const cases = ['grep -rn foo --include="*.ts" src', 'grep -c a f', 'grep -rn --exclude="*.map" foo .']
+  for (const command of cases) {
+    const out = toRipgrep(command)
+    if (!out.startsWith('rg ')) continue
+    for (const [, name] of out.matchAll(/--([a-z0-9][a-z0-9-]*)/g)) {
+      assert.ok(rgLongFlags().has(name), `rg rejects --${name} in ${out}`)
+    }
+  }
 })

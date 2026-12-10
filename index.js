@@ -57,7 +57,27 @@ export function rewrite(command) {
 
 // Flags whose meaning is identical in ripgrep. Anything else returns the command
 // unchanged: a wrong rewrite is worse than a slow grep.
-const GREP_SHORT = new Set(['r', 'R', 'n', 'i', 'l', 'L', 'c', 'o', 'w', 's', 'I', 'h', 'q', 'v'])
+// -h and -L mean something else in rg (help, follow), so they bail like an unknown flag.
+const GREP_SHORT = new Set(['r', 'R', 'n', 'i', 'l', 'c', 'o', 'w', 's', 'I', 'q', 'v'])
+
+// Read the flags rg accepts instead of keeping a second hand-written list: the
+// first version shipped --include to rg and made the command fail.
+let rgHelp = null
+export function rgLongFlags() {
+  if (rgHelp) return rgHelp
+  try {
+    const help = execFileSync('rg', ['--help'], { encoding: 'utf8', timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] })
+    rgHelp = new Set([...help.matchAll(/--([a-z0-9][a-z0-9-]*)/g)].map((m) => m[1]))
+  } catch {
+    rgHelp = new Set()
+  }
+  return rgHelp
+}
+
+// GNU grep accepts its file filters after the pattern, ripgrep only has -g.
+function negated(glob) {
+  return /^['"]/.test(glob) ? glob[0] + '!' + glob.slice(1) : `!${glob}`
+}
 
 export function toRipgrep(command) {
   const m = /^grep((?:\s+-[^\s]+)*)([\s\S]*)$/.exec(command)
@@ -72,9 +92,8 @@ export function toRipgrep(command) {
       continue
     }
     if (flag.startsWith('--exclude=')) {
-      const glob = flag.slice('--exclude='.length)
       // Keep the quoting: -g '!*.map' works everywhere, -g !'*.map' only in a non-interactive shell.
-      out.push(`-g ${/^['"]/.test(glob) ? glob[0] + '!' + glob.slice(1) : `!${glob}`}`)
+      out.push(`-g ${negated(flag.slice('--exclude='.length))}`)
       continue
     }
     if (flag.startsWith('--')) return command
@@ -83,7 +102,17 @@ export function toRipgrep(command) {
     const kept = [...letters].filter((letter) => letter !== 'r' && letter !== 'R').join('')
     if (kept) out.push(`-${kept}`)
   }
-  return ['rg', ...out].join(' ') + m[2]
+  const rest = m[2]
+    .replace(/(^|\s)--include=(\S+)/g, ' -g $2')
+    .replace(/(^|\s)--exclude=(\S+)/g, (_, space, glob) => ` -g ${negated(glob)}`)
+    .replace(/(^|\s)--include\s+(\S+)/g, ' -g $2')
+  if (rgLongFlags().size === 0) return command
+  const result = ['rg', ...out].join(' ') + rest
+  // One long flag rg does not know and the whole command fails. Leave it to grep.
+  for (const [, name] of result.matchAll(/--([a-z0-9][a-z0-9-]*)/g)) {
+    if (!rgLongFlags().has(name)) return command
+  }
+  return result
 }
 
 export function editsInPlace(command) {

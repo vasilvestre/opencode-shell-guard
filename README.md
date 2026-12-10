@@ -12,9 +12,13 @@ OpenCode v2 sessions.
 ### 1. `grep` becomes `rg`
 
 Every `grep` segment of a command becomes `rg`, with `-r` dropped because ripgrep
-recurses by default and `--include` turned into `-g`. A flag that ripgrep reads
-differently leaves the command untouched, so `-P`, `-e` and `--perl-regexp` still run
-as `grep`.
+recurses by default and `--include` turned into `-g`, wherever the filter sits: GNU
+grep accepts `--include` after the pattern, ripgrep does not.
+
+Before a command is rewritten, its long flags are checked against `rg --help`. One
+flag ripgrep does not know and the whole command fails, so an unknown flag leaves
+the `grep` alone. `-h` and `-L` also stay on `grep`: in ripgrep they mean help and
+follow.
 
 The hook reads the whole command, not only its first word: `cd x && grep -r` and
 `make; grep -n` are both rewritten, segment by segment.
