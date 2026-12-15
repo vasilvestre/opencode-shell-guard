@@ -19,39 +19,13 @@
 //    sentence in AGENTS.md does not move those numbers, a rewrite does.
 
 import { execFileSync } from 'node:child_process'
-import { appendFileSync, mkdirSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { resolve } from 'node:path'
+import { makeLogger } from '@vasilvestre/opencode-plugin-kit'
 
 // Opt-in JSONL logging: set `log` in the plugin options or the
 // OPENCODE_PLUGIN_LOG environment variable to a file path, or `true`/`1` for
 // ~/.local/share/opencode/plugin-metrics.jsonl. Only the action and kind are
 // logged, never the command text.
-function makeLogger(options) {
-  const raw = options?.log ?? process.env.OPENCODE_PLUGIN_LOG
-  const target =
-    raw === true || raw === '1'
-      ? join(homedir(), '.local/share/opencode/plugin-metrics.jsonl')
-      : typeof raw === 'string' && raw.length > 0
-        ? raw
-        : null
-  if (!target) return () => {}
-  let ready = false
-  return (event, fields) => {
-    try {
-      if (!ready) {
-        mkdirSync(dirname(target), { recursive: true })
-        ready = true
-      }
-      appendFileSync(
-        target,
-        JSON.stringify({ ts: new Date().toISOString(), plugin: 'opencode-shell-guard', event, ...fields }) + '\n',
-      )
-    } catch {
-      // Logging is opt-in and must never break the hook.
-    }
-  }
-}
 
 const REPEAT_LIMIT = 3
 const RESET_AFTER_MS = 120_000
@@ -238,7 +212,7 @@ export function repeated(previous, command, now) {
 export default {
   id: 'vasilvestre.opencode-shell-guard',
   async setup(ctx) {
-    const log = makeLogger(ctx?.options)
+    const log = makeLogger('opencode-shell-guard', ctx?.options)
     const emit = (fields) => log('shell', fields)
 
     await ctx.shell.hook('create.before', (event) => {
