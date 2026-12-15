@@ -1,6 +1,27 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { editsInPlace, extractCwd, guardChain, repeated, rewrite, rgLongFlags, splitChain, toRipgrep } from './index.js'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import plugin, { editsInPlace, extractCwd, guardChain, repeated, rewrite, rgLongFlags, splitChain, toRipgrep } from './index.js'
+
+// Drive the hook the way OpenCode does, with a fake ctx.
+async function harness(options = {}) {
+  let hook
+  const ctx = {
+    options,
+    location: { directory: options.dir ?? '/tmp' },
+    shell: {
+      hook: async (name, cb) => {
+        if (name === 'create.before') hook = cb
+        return { dispose: async () => {} }
+      },
+    },
+  }
+  await plugin.setup(ctx)
+  assert.equal(typeof hook, 'function', 'create.before must be registered')
+  return (event) => hook(event)
+}
 
 // Without rg the rewrite bails on purpose, so these tests only assert where it runs.
 const hasRg = rgLongFlags().size > 0
@@ -127,5 +148,47 @@ test('every long flag in a rewrite is one rg accepts', { skip: !hasRg }, () => {
     for (const [, name] of out.matchAll(/--([a-z0-9][a-z0-9-]*)/g)) {
       assert.ok(rgLongFlags().has(name), `rg rejects --${name} in ${out}`)
     }
+  }
+})
+
+test('logs a cd rewrite and a sed block without command text', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'shell-guard-'))
+  const file = join(dir, 'metrics.jsonl')
+  try {
+    const run = await harness({ log: file })
+    const event = { command: 'cd /tmp && sed -i s/a/b/ secret.txt', cwd: dir }
+    await run(event)
+    const raw = readFileSync(file, 'utf8')
+    const lines = raw.trim().split('\n').map((line) => JSON.parse(line))
+    assert.deepEqual(
+      lines.map((line) => [line.event, line.action, line.kind]),
+      [
+        ['shell', 'rewrite', 'cd'],
+        ['shell', 'block', 'sed'],
+      ],
+    )
+    for (const line of lines) {
+      assert.equal(line.plugin, 'opencode-shell-guard')
+      assert.equal(typeof line.ts, 'string')
+    }
+    assert.ok(!raw.includes('secret.txt'), 'the command text must never be logged')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('logs a repeat block', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'shell-guard-'))
+  const file = join(dir, 'metrics.jsonl')
+  try {
+    const run = await harness({ log: file })
+    const cwd = join(dir, 'repeat-cwd')
+    for (let i = 0; i < 4; i++) await run({ command: 'sed -i s/a/b/ x', cwd })
+    const lines = readFileSync(file, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+    const repeats = lines.filter((line) => line.kind === 'repeat')
+    assert.equal(repeats.length, 1)
+    assert.equal(repeats[0].action, 'block')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
   }
 })

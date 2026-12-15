@@ -19,7 +19,39 @@
 //    sentence in AGENTS.md does not move those numbers, a rewrite does.
 
 import { execFileSync } from 'node:child_process'
-import { resolve } from 'node:path'
+import { appendFileSync, mkdirSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+
+// Opt-in JSONL logging: set `log` in the plugin options or the
+// OPENCODE_PLUGIN_LOG environment variable to a file path, or `true`/`1` for
+// ~/.local/share/opencode/plugin-metrics.jsonl. Only the action and kind are
+// logged, never the command text.
+function makeLogger(options) {
+  const raw = options?.log ?? process.env.OPENCODE_PLUGIN_LOG
+  const target =
+    raw === true || raw === '1'
+      ? join(homedir(), '.local/share/opencode/plugin-metrics.jsonl')
+      : typeof raw === 'string' && raw.length > 0
+        ? raw
+        : null
+  if (!target) return () => {}
+  let ready = false
+  return (event, fields) => {
+    try {
+      if (!ready) {
+        mkdirSync(dirname(target), { recursive: true })
+        ready = true
+      }
+      appendFileSync(
+        target,
+        JSON.stringify({ ts: new Date().toISOString(), plugin: 'opencode-shell-guard', event, ...fields }) + '\n',
+      )
+    } catch {
+      // Logging is opt-in and must never break the hook.
+    }
+  }
+}
 
 const REPEAT_LIMIT = 3
 const RESET_AFTER_MS = 120_000
@@ -164,7 +196,7 @@ export function splitChain(command) {
 
 // A subshell or a command substitution would change what the rewritten text means,
 // so those commands are left alone.
-export function guardChain(command) {
+export function guardChain(command, onEvent) {
   if (command.includes('`') || command.includes('$(')) return command
   const parts = splitChain(command)
   let changed = false
@@ -173,12 +205,14 @@ export function guardChain(command) {
     if (!text) return part
     if (editsInPlace(text)) {
       changed = true
+      onEvent?.({ action: 'block', kind: 'sed' })
       // Braced, so `a && { ...; exit 1; } && b` still stops b.
       return { text: `{ ${blocked(SED_MESSAGE)}; }`, sep: part.sep }
     }
     const rg = toRipgrep(text)
     if (rg === text) return part
     changed = true
+    onEvent?.({ action: 'rewrite', kind: 'grep' })
     return { text: rg, sep: part.sep }
   })
   return changed ? out.map((part) => part.text.trim() + part.sep).join('') : command
@@ -204,6 +238,9 @@ export function repeated(previous, command, now) {
 export default {
   id: 'vasilvestre.opencode-shell-guard',
   async setup(ctx) {
+    const log = makeLogger(ctx?.options)
+    const emit = (fields) => log('shell', fields)
+
     await ctx.shell.hook('create.before', (event) => {
       if (typeof event.command !== 'string' || event.command.length === 0) return
 
@@ -213,6 +250,7 @@ export default {
         // A missing directory fails the spawn, as the `cd` would have failed.
         event.cwd = moved.cwd
         event.command = moved.command
+        emit({ action: 'rewrite', kind: 'cd' })
       }
 
       const next = repeated(lastByDir.get(event.cwd ?? dir), event.command, Date.now())
@@ -220,13 +258,20 @@ export default {
 
       if (next.count > REPEAT_LIMIT) {
         event.command = blocked(LOOP_MESSAGE)
+        emit({ action: 'block', kind: 'repeat' })
         return
       }
 
-      const guarded = guardChain(event.command)
+      const guarded = guardChain(event.command, emit)
       // rtk only rewrites a command whose first word it knows, so a guard hit
       // already decided the shape; running both would rewrite twice.
-      event.command = guarded === event.command ? rewrite(event.command) : guarded
+      if (guarded === event.command) {
+        const rewritten = rewrite(event.command)
+        if (rewritten !== event.command) emit({ action: 'rewrite', kind: 'rtk' })
+        event.command = rewritten
+      } else {
+        event.command = guarded
+      }
     })
   },
 }

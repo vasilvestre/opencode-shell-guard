@@ -79,6 +79,27 @@ a rewrite would change what the permission rules decide, so a rewrite never wide
 may run. Heredocs and multi-line scripts pass through unchanged. A command the guard
 already rewrote skips rtk, so nothing is rewritten twice.
 
+## Logging
+
+Logging is off by default. Set `log` to a file path and the plugin appends one JSON line per rewrite or block. Set it to `true` or `"1"` to use `~/.local/share/opencode/plugin-metrics.jsonl`. The `OPENCODE_PLUGIN_LOG` environment variable does the same when the option is absent.
+
+```jsonc
+{
+  "plugins": [["@vasilvestre/opencode-shell-guard", { "log": true }]]
+}
+```
+
+Each line has this shape:
+
+```json
+{"ts":"2026-01-01T00:00:00.000Z","plugin":"opencode-shell-guard","event":"shell","action":"rewrite","kind":"cd"}
+```
+
+- `action` is `rewrite` or `block`.
+- `kind` is `cd`, `grep`, `sed`, `repeat` or `rtk`.
+
+The plugin logs the action and the kind, never the command text. A logging error never breaks the hook.
+
 ## What it does not do
 
 - It does not turn a shell command into a tool call. A hook receives a string and
