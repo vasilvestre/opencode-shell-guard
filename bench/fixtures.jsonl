@@ -1,0 +1,10 @@
+{"name":"grep recursive","command":"grep -rn foo src","cwd":"/repo","expect":{"action":"rewrite","kind":"grep"}}
+{"name":"grep fixed","command":"grep -n TODO app.js","cwd":"/repo","expect":{"action":"rewrite","kind":"grep"}}
+{"name":"sed in place","command":"sed -i 's/a/b/' file.txt","cwd":"/repo","expect":{"action":"block","kind":"sed"}}
+{"name":"sed in place inside chain","command":"sed -i 's/a/b/' file.txt && ls","cwd":"/repo","expect":{"action":"block","kind":"sed"}}
+{"name":"leading cd moved to cwd","command":"cd /tmp && ls -la","cwd":"/repo","expect":{"action":"rewrite","kind":"cd"}}
+{"name":"leading cd with relative path","command":"cd sub && git status","cwd":"/repo","expect":{"action":"rewrite","kind":"cd"}}
+{"name":"cd with variable stays, rtk rewrites ls","command":"cd \"$HOME/x\" && ls","cwd":"/repo","expect":{"action":"rewrite","kind":"rtk"}}
+{"name":"subshell stays","command":"echo $(date)","cwd":"/repo","expect":null}
+{"name":"rtk command stays","command":"rtk git status","cwd":"/repo","expect":null}
+{"name":"plain command passes","command":"some-unknown-command --x","cwd":"/repo","expect":null}

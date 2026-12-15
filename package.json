@@ -20,7 +20,8 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node --test index.test.mjs"
+    "test": "node --test index.test.mjs",
+    "bench": "node bench/run.mjs"
   },
   "dependencies": {
     "@vasilvestre/opencode-plugin-kit": "^0.1.1"

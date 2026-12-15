@@ -23,3 +23,4 @@ jobs:
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep
       - run: rg --version
       - run: npm test
+      - run: npm run bench
