@@ -123,8 +123,35 @@ test('sed -i is blocked even in the middle of a chain', () => {
   assert.match(out, /exit 1/)
 })
 
-test('a substitution keeps the command untouched', () => {
-  assert.equal(guardChain('x=$(grep -c a f); echo $x'), 'x=$(grep -c a f); echo $x')
+test('grep inside a command substitution becomes rg', { skip: !hasRg }, () => {
+  assert.equal(guardChain('x=$(grep -c foo f); echo $x'), 'x=$(rg -c foo f); echo $x')
+  assert.equal(guardChain('echo $(grep -rn x src)'), 'echo $(rg -n x src)')
+  assert.equal(guardChain('$(grep a; grep b)'), '$(rg a; rg b)')
+  assert.equal(guardChain('echo $(grep -rn x src) | grep -c foo'), 'echo $(rg -n x src) | rg -c foo')
+})
+
+test('each rewritten grep inside a substitution logs a rewrite event', { skip: !hasRg }, () => {
+  const events = []
+  guardChain('$(grep a; grep b)', (event) => events.push(event))
+  assert.deepEqual(events, [
+    { action: 'rewrite', kind: 'grep' },
+    { action: 'rewrite', kind: 'grep' },
+  ])
+})
+
+test('a backtick substitution keeps the command untouched', () => {
+  assert.equal(guardChain('echo `grep x`'), 'echo `grep x`')
+  assert.equal(guardChain('echo `grep -rn x src` | grep -c y'), 'echo `grep -rn x src` | grep -c y')
+})
+
+test('sed -i inside a substitution keeps the command untouched', () => {
+  assert.equal(guardChain('echo $(sed -i s/a/b/ x)'), 'echo $(sed -i s/a/b/ x)')
+  assert.equal(guardChain('echo $(grep -c a f; sed -i s/a/b/ x)'), 'echo $(grep -c a f; sed -i s/a/b/ x)')
+})
+
+test('a nested or unbalanced substitution keeps the command untouched', () => {
+  assert.equal(guardChain('echo $(echo $(grep -c x f))'), 'echo $(echo $(grep -c x f))')
+  assert.equal(guardChain('echo $(grep -c x f'), 'echo $(grep -c x f')
 })
 
 test('a file filter after the pattern is moved too', { skip: !hasRg }, () => {
