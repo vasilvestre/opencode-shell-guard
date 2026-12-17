@@ -108,6 +108,13 @@ The plugin logs the action and the kind, never the command text. A logging error
 - It does not rewrite `cat`, `ls`, `find` or `sed` reading. Those were measured and
   left alone: `ls -la` needs what `glob` cannot show, and `sed -n 1,5p` is a read.
 
+Atuin and similar history tools record the command before the hook runs. A `grep`
+command still appears as `grep` in your history. Atuin cannot confirm a rewrite,
+because it stores the command you requested, not the command that ran. To see
+whether the hook fired, look at the plugin log. Enable logging with `log` or
+`OPENCODE_PLUGIN_LOG`. The default file is
+`~/.local/share/opencode/plugin-metrics.jsonl`.
+
 ## Install
 
 From npm:
