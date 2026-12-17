@@ -64,7 +64,8 @@ export function rewrite(command) {
 // Flags whose meaning is identical in ripgrep. Anything else returns the command
 // unchanged: a wrong rewrite is worse than a slow grep.
 // -h and -L mean something else in rg (help, follow), so they bail like an unknown flag.
-const GREP_SHORT = new Set(['r', 'R', 'n', 'i', 'l', 'c', 'o', 'w', 's', 'I', 'q', 'v'])
+// -E is dropped below: rg reads extended regex by default, but a backreference bails.
+const GREP_SHORT = new Set(['r', 'R', 'n', 'i', 'E', 'F', 'l', 'c', 'o', 'w', 's', 'I', 'q', 'v'])
 
 // Read the flags rg accepts instead of keeping a second hand-written list: the
 // first version shipped --include to rg and made the command fail.
@@ -88,6 +89,8 @@ function negated(glob) {
 export function toRipgrep(command) {
   const m = /^grep((?:\s+-[^\s]+)*)([\s\S]*)$/.exec(command)
   if (!m) return command
+  // Rust's regex engine has no backreference, so such a pattern must stay on grep.
+  if (/\\[1-9]/.test(m[2])) return command
   const flags = m[1] ? m[1].trim().split(/\s+/) : []
   const out = []
   for (const flag of flags) {
@@ -105,7 +108,7 @@ export function toRipgrep(command) {
     if (flag.startsWith('--')) return command
     const letters = flag.slice(1)
     if (!letters || ![...letters].every((letter) => GREP_SHORT.has(letter))) return command
-    const kept = [...letters].filter((letter) => letter !== 'r' && letter !== 'R').join('')
+    const kept = [...letters].filter((letter) => letter !== 'r' && letter !== 'R' && letter !== 'E').join('')
     if (kept) out.push(`-${kept}`)
   }
   const rest = m[2]
