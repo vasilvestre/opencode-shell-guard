@@ -86,9 +86,10 @@ test('grep flags rg does not share are left alone', () => {
   assert.equal(toRipgrep('ag foo'), 'ag foo')
 })
 
-test('--include becomes -g, --exclude becomes -g !', { skip: !hasRg }, () => {
+test('--include becomes -g, --exclude becomes -g !, --exclude-dir becomes -g !/**', { skip: !hasRg }, () => {
   assert.equal(toRipgrep("grep -rn --include='*.ts' foo src"), "rg -n -g '*.ts' foo src")
   assert.equal(toRipgrep("grep -rn --exclude='*.map' foo src"), "rg -n -g '!*.map' foo src")
+  assert.equal(toRipgrep('grep -rn --exclude-dir=node_modules foo src'), "rg -n -g '!node_modules/**' foo src")
 })
 
 test('sed -i is caught, sed reading is not', () => {
@@ -131,13 +132,15 @@ test('a file filter after the pattern is moved too', { skip: !hasRg }, () => {
   assert.equal(toRipgrep('grep -rn foo --include="*.ts" src'), 'rg -n foo -g "*.ts" src')
   assert.equal(toRipgrep('grep -rn foo --include "*.ts" src'), 'rg -n foo -g "*.ts" src')
   assert.equal(toRipgrep('grep -rn foo src --exclude="*.map"'), 'rg -n foo src -g "!*.map"')
+  assert.equal(toRipgrep('grep -rn foo --exclude-dir=node_modules src'), "rg -n foo -g '!node_modules/**' src")
+  assert.equal(toRipgrep('grep -rn foo --exclude-dir node_modules src'), "rg -n foo -g '!node_modules/**' src")
+  assert.equal(toRipgrep("grep -rn foo --exclude-dir='node_modules' src"), "rg -n foo -g '!node_modules/**' src")
 })
 
 test('a flag rg reads differently keeps the command on grep', () => {
   assert.equal(toRipgrep('grep -h foo f'), 'grep -h foo f')
   assert.equal(toRipgrep('grep -L foo f'), 'grep -L foo f')
   assert.equal(toRipgrep('grep --binary-files=text foo f'), 'grep --binary-files=text foo f')
-  assert.equal(toRipgrep('grep -rn foo --exclude-dir=node_modules src'), 'grep -rn foo --exclude-dir=node_modules src')
 })
 
 test('every long flag in a rewrite is one rg accepts', { skip: !hasRg }, () => {

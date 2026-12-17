@@ -12,8 +12,9 @@ OpenCode v2 sessions.
 ### 1. `grep` becomes `rg`
 
 Every `grep` segment of a command becomes `rg`, with `-r` dropped because ripgrep
-recurses by default and `--include` turned into `-g`, wherever the filter sits: GNU
-grep accepts `--include` after the pattern, ripgrep does not.
+recurses by default, `--include` turned into `-g` and `--exclude-dir` into a
+`-g '!NAME/**'` glob, wherever the filter sits: GNU grep accepts `--include`
+after the pattern, ripgrep does not.
 
 Before a command is rewritten, its long flags are checked against `rg --help`. One
 flag ripgrep does not know and the whole command fails, so an unknown flag leaves

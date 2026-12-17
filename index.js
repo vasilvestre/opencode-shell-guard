@@ -85,6 +85,13 @@ function negated(glob) {
   return /^['"]/.test(glob) ? glob[0] + '!' + glob.slice(1) : `!${glob}`
 }
 
+function excludedDir(dir) {
+  const quoted = /^(['"])([\s\S]*)\1$/.exec(dir)
+  const quote = quoted ? quoted[1] : "'"
+  const name = quoted ? quoted[2] : dir
+  return `${quote}!${name}/**${quote}`
+}
+
 export function toRipgrep(command) {
   const m = /^grep((?:\s+-[^\s]+)*)([\s\S]*)$/.exec(command)
   if (!m) return command
@@ -102,6 +109,10 @@ export function toRipgrep(command) {
       out.push(`-g ${negated(flag.slice('--exclude='.length))}`)
       continue
     }
+    if (flag.startsWith('--exclude-dir=')) {
+      out.push(`-g ${excludedDir(flag.slice('--exclude-dir='.length))}`)
+      continue
+    }
     if (flag.startsWith('--')) return command
     const letters = flag.slice(1)
     if (!letters || ![...letters].every((letter) => GREP_SHORT.has(letter))) return command
@@ -111,7 +122,9 @@ export function toRipgrep(command) {
   const rest = m[2]
     .replace(/(^|\s)--include=(\S+)/g, ' -g $2')
     .replace(/(^|\s)--exclude=(\S+)/g, (_, space, glob) => ` -g ${negated(glob)}`)
+    .replace(/(^|\s)--exclude-dir=(\S+)/g, (_, space, dir) => ` -g ${excludedDir(dir)}`)
     .replace(/(^|\s)--include\s+(\S+)/g, ' -g $2')
+    .replace(/(^|\s)--exclude-dir\s+(\S+)/g, (_, space, dir) => ` -g ${excludedDir(dir)}`)
   if (rgLongFlags().size === 0) return command
   const result = ['rg', ...out].join(' ') + rest
   // One long flag rg does not know and the whole command fails. Leave it to grep.
