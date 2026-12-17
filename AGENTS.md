@@ -28,7 +28,8 @@ stops a command the model repeats. Everything else goes through `rtk`.
   unchanged. `rewrite` catches everything on purpose.
 - No dependency outside `node:` builtins.
 - The guard walks every segment of a chain, split on `&&`, `||`, `|` and `;`, and
-  leaves a command containing `$(...)` or a backtick untouched. Do not narrow it
+  rewrites grep inside a simple `$(...)` substitution. A backtick, a nested
+  `$(`, or unbalanced quotes leave the whole command untouched. Do not narrow it
   back to the first word: that reached 1 725 `grep` calls where the chain reaches
   19 976.
 - A flag ripgrep reads differently must leave the whole segment unchanged.

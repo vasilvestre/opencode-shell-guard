@@ -168,10 +168,7 @@ export function splitChain(command) {
   return parts
 }
 
-// A subshell or a command substitution would change what the rewritten text means,
-// so those commands are left alone.
-export function guardChain(command, onEvent) {
-  if (command.includes('`') || command.includes('$(')) return command
+function guardSegments(command, onEvent) {
   const parts = splitChain(command)
   let changed = false
   const out = parts.map((part) => {
@@ -190,6 +187,142 @@ export function guardChain(command, onEvent) {
     return { text: rg, sep: part.sep }
   })
   return changed ? out.map((part) => part.text.trim() + part.sep).join('') : command
+}
+
+const MAX_PAREN_DEPTH = 10
+
+// Find every `$( ... )` span. The walk is quote-aware: a `$(` inside single
+// quotes is literal text, and parentheses inside quotes do not change the
+// depth. Returns null when the command must stay untouched: a nested `$(`,
+// unbalanced quotes or parentheses, or nesting past MAX_PAREN_DEPTH. A wrong
+// rewrite inside a substitution is worse than a slow grep, so any doubt bails.
+function findSubstitutions(command) {
+  const spans = []
+  let quote = null
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i]
+    if (quote === "'") {
+      if (ch === "'") quote = null
+      continue
+    }
+    if (ch === '\\') {
+      i += 1
+      continue
+    }
+    if (quote === '"') {
+      if (ch === '"') {
+        quote = null
+        continue
+      }
+    } else if (ch === "'" || ch === '"') {
+      quote = ch
+      continue
+    }
+    if (ch === '$' && command[i + 1] === '(') {
+      const end = substitutionEnd(command, i)
+      if (end < 0) return null
+      spans.push({ start: i, end })
+      i = end
+    }
+  }
+  return spans
+}
+
+function substitutionEnd(command, start) {
+  let depth = 1
+  let quote = null
+  for (let j = start + 2; j < command.length; j++) {
+    const ch = command[j]
+    if (quote === "'") {
+      if (ch === "'") quote = null
+      continue
+    }
+    if (ch === '\\') {
+      j += 1
+      continue
+    }
+    if (quote === '"') {
+      if (ch === '"') {
+        quote = null
+        continue
+      }
+      if (ch === '$' && command[j + 1] === '(') return -1
+      continue
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch
+      continue
+    }
+    if (ch === '$' && command[j + 1] === '(') return -1
+    if (ch === '(') {
+      depth += 1
+      if (depth > MAX_PAREN_DEPTH) return -1
+      continue
+    }
+    if (ch === ')') {
+      depth -= 1
+      if (depth === 0) return j
+    }
+  }
+  return -1
+}
+
+// Rewrite the grep segments inside one substitution body. A `sed -i` segment
+// bails the whole command (returns null): blocking inside `$(...)` would
+// capture the message instead of failing the command.
+function rewriteSubstitution(inner, events) {
+  let changed = false
+  const out = []
+  for (const part of splitChain(inner)) {
+    const text = part.text.trim()
+    if (!text) {
+      out.push(part)
+      continue
+    }
+    if (editsInPlace(text)) return null
+    const rg = toRipgrep(text)
+    if (rg === text) {
+      out.push(part)
+      continue
+    }
+    changed = true
+    events.push({ action: 'rewrite', kind: 'grep' })
+    out.push({ text: rg, sep: part.sep })
+  }
+  return changed ? out.map((part) => part.text.trim() + part.sep).join('') : inner
+}
+
+export function guardChain(command, onEvent) {
+  // A backtick substitution pairs quotes differently, so those stay untouched.
+  if (command.includes('`')) return command
+  const spans = findSubstitutions(command)
+  if (spans === null) return command
+  if (spans.length === 0) return guardSegments(command, onEvent)
+  if (command.includes('__shell_guard_sub_')) return command
+  const token = (k) => `__shell_guard_sub_${k}__`
+  const events = []
+  const inners = []
+  let masked = ''
+  let cursor = 0
+  for (let k = 0; k < spans.length; k++) {
+    const { start, end } = spans[k]
+    const rewritten = rewriteSubstitution(command.slice(start + 2, end), events)
+    if (rewritten === null) return command
+    inners.push(rewritten)
+    masked += command.slice(cursor, start) + token(k)
+    cursor = end + 1
+  }
+  masked += command.slice(cursor)
+  const guarded = guardSegments(masked, onEvent)
+  // A blocked outside segment drops its token, so the substitution no longer
+  // runs. Return the block as-is and keep the inner events unreported.
+  if (inners.some((_, k) => !guarded.includes(token(k)))) return guarded
+  for (const event of events) onEvent?.(event)
+  let result = guarded
+  for (let k = 0; k < inners.length; k++) {
+    result = result.replace(token(k), () => `$(${inners[k]})`)
+  }
+  return result
 }
 
 export function extractCwd(command, dir) {
