@@ -107,6 +107,11 @@ The plugin logs the action and the kind, never the command text. A logging error
 - It does not touch commands containing `$(...)` or a backtick.
 - It does not rewrite `cat`, `ls`, `find` or `sed` reading. Those were measured and
   left alone: `ls -la` needs what `glob` cannot show, and `sed -n 1,5p` is a read.
+- It does not change what `atuin` records. `atuin` stores the command you asked
+  for, before the hook rewrites it, so history shows the original `grep` even when
+  the hook fired. To check whether the hook fired, enable logging with
+  `OPENCODE_PLUGIN_LOG` (see Logging); it writes to
+  `~/.local/share/opencode/plugin-metrics.jsonl` by default.
 
 ## Install
 
