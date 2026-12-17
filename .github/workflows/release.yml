@@ -47,6 +47,11 @@ jobs:
         if: steps.local.outputs.version == steps.published.outputs.version
         run: echo "Version ${{ steps.local.outputs.version }} is already on npm, nothing to do."
 
+      # A runner without rg skips the rewrite tests, which would publish untested.
+      - name: Install ripgrep
+        if: steps.local.outputs.version != steps.published.outputs.version
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep
+
       - name: Test
         if: steps.local.outputs.version != steps.published.outputs.version
         run: npm test
