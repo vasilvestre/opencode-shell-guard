@@ -91,6 +91,14 @@ test('--include becomes -g, --exclude becomes -g !', { skip: !hasRg }, () => {
   assert.equal(toRipgrep("grep -rn --exclude='*.map' foo src"), "rg -n -g '!*.map' foo src")
 })
 
+test('--exclude-dir becomes -g !dir/**', { skip: !hasRg }, () => {
+  assert.equal(toRipgrep('grep -rn foo --exclude-dir=node_modules .'), 'rg -n foo -g !node_modules/** .')
+  assert.equal(toRipgrep('grep -rn foo --exclude-dir node_modules .'), 'rg -n foo -g !node_modules/** .')
+  assert.equal(toRipgrep("grep -rn foo --exclude-dir='node_modules' ."), "rg -n foo -g '!node_modules/**' .")
+  assert.equal(toRipgrep("grep -rn foo --exclude-dir 'node_modules' ."), "rg -n foo -g '!node_modules/**' .")
+  assert.equal(toRipgrep('grep -rn --exclude-dir=node_modules foo .'), 'rg -n -g !node_modules/** foo .')
+})
+
 test('sed -i is caught, sed reading is not', () => {
   assert.equal(editsInPlace('sed -i s/a/b/ x'), true)
   assert.equal(editsInPlace('sed -i.bak -e s/a/b/ x'), true)
@@ -164,7 +172,7 @@ test('a flag rg reads differently keeps the command on grep', () => {
   assert.equal(toRipgrep('grep -h foo f'), 'grep -h foo f')
   assert.equal(toRipgrep('grep -L foo f'), 'grep -L foo f')
   assert.equal(toRipgrep('grep --binary-files=text foo f'), 'grep --binary-files=text foo f')
-  assert.equal(toRipgrep('grep -rn foo --exclude-dir=node_modules src'), 'grep -rn foo --exclude-dir=node_modules src')
+  assert.equal(toRipgrep('grep -rn foo --exclude-dir'), 'grep -rn foo --exclude-dir')
 })
 
 test('every long flag in a rewrite is one rg accepts', { skip: !hasRg }, () => {

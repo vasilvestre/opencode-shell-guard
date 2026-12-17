@@ -85,6 +85,12 @@ function negated(glob) {
   return /^['"]/.test(glob) ? glob[0] + '!' + glob.slice(1) : `!${glob}`
 }
 
+// --exclude-dir names a directory, so the negation needs /** under it. The
+// /** stays inside the quotes for a quoted directory.
+function negatedDir(dir) {
+  return /^['"]/.test(dir) ? negated(dir.slice(0, -1) + '/**' + dir.slice(-1)) : `!${dir}/**`
+}
+
 export function toRipgrep(command) {
   const m = /^grep((?:\s+-[^\s]+)*)([\s\S]*)$/.exec(command)
   if (!m) return command
@@ -102,6 +108,12 @@ export function toRipgrep(command) {
       out.push(`-g ${negated(flag.slice('--exclude='.length))}`)
       continue
     }
+    if (flag.startsWith('--exclude-dir=')) {
+      const dir = flag.slice('--exclude-dir='.length)
+      if (!dir) return command
+      out.push(`-g ${negatedDir(dir)}`)
+      continue
+    }
     if (flag.startsWith('--')) return command
     const letters = flag.slice(1)
     if (!letters || ![...letters].every((letter) => GREP_SHORT.has(letter))) return command
@@ -112,6 +124,8 @@ export function toRipgrep(command) {
     .replace(/(^|\s)--include=(\S+)/g, ' -g $2')
     .replace(/(^|\s)--exclude=(\S+)/g, (_, space, glob) => ` -g ${negated(glob)}`)
     .replace(/(^|\s)--include\s+(\S+)/g, ' -g $2')
+    .replace(/(^|\s)--exclude-dir=(\S+)/g, (_, space, dir) => ` -g ${negatedDir(dir)}`)
+    .replace(/(^|\s)--exclude-dir\s+(\S+)/g, (_, space, dir) => ` -g ${negatedDir(dir)}`)
   if (rgLongFlags().size === 0) return command
   const result = ['rg', ...out].join(' ') + rest
   // One long flag rg does not know and the whole command fails. Leave it to grep.

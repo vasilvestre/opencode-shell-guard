@@ -34,7 +34,7 @@ stops a command the model repeats. Everything else goes through `rtk`.
   19 976.
 - A flag ripgrep reads differently must leave the whole segment unchanged.
   `toRipgrep` returns its input on any flag outside `GREP_SHORT` and outside the
-  two `--include`/`--exclude` mappings.
+  `--include`/`--exclude`/`--exclude-dir` mappings.
 - `rg` respects `.gitignore` and `grep -r` does not. This is a documented behavior
   change, not a bug: it keeps the shell path consistent with the `grep` tool.
 
