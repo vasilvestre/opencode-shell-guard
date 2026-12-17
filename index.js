@@ -64,7 +64,8 @@ export function rewrite(command) {
 // Flags whose meaning is identical in ripgrep. Anything else returns the command
 // unchanged: a wrong rewrite is worse than a slow grep.
 // -h and -L mean something else in rg (help, follow), so they bail like an unknown flag.
-const GREP_SHORT = new Set(['r', 'R', 'n', 'i', 'l', 'c', 'o', 'w', 's', 'I', 'q', 'v'])
+// -E is dropped below: rg reads extended regex by default. -P stays out: rg has no -P.
+const GREP_SHORT = new Set(['r', 'R', 'n', 'i', 'l', 'c', 'o', 'w', 's', 'I', 'q', 'v', 'F', 'E'])
 
 // Read the flags rg accepts instead of keeping a second hand-written list: the
 // first version shipped --include to rg and made the command fail.
@@ -117,7 +118,8 @@ export function toRipgrep(command) {
     if (flag.startsWith('--')) return command
     const letters = flag.slice(1)
     if (!letters || ![...letters].every((letter) => GREP_SHORT.has(letter))) return command
-    const kept = [...letters].filter((letter) => letter !== 'r' && letter !== 'R').join('')
+    // -r/-R are rg's default, and -E is rg's default regex flavour, so all three drop.
+    const kept = [...letters].filter((letter) => letter !== 'r' && letter !== 'R' && letter !== 'E').join('')
     if (kept) out.push(`-${kept}`)
   }
   const rest = m[2]
@@ -126,6 +128,8 @@ export function toRipgrep(command) {
     .replace(/(^|\s)--include\s+(\S+)/g, ' -g $2')
     .replace(/(^|\s)--exclude-dir=(\S+)/g, (_, space, dir) => ` -g ${negatedDir(dir)}`)
     .replace(/(^|\s)--exclude-dir\s+(\S+)/g, (_, space, dir) => ` -g ${negatedDir(dir)}`)
+  // Rust regex has no backreferences, so \1..\9 stays on grep.
+  if (/\\[1-9]/.test(rest)) return command
   if (rgLongFlags().size === 0) return command
   const result = ['rg', ...out].join(' ') + rest
   // One long flag rg does not know and the whole command fails. Leave it to grep.

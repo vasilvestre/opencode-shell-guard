@@ -74,6 +74,14 @@ test('grep becomes rg and drops -r', { skip: !hasRg }, () => {
   assert.equal(toRipgrep('grep --recursive -i foo .'), 'rg -i foo .')
 })
 
+test('grep -E maps to rg, -F is kept, -P and backreferences stay on grep', { skip: !hasRg }, () => {
+  assert.equal(toRipgrep('grep -E foo f'), 'rg foo f')
+  assert.equal(toRipgrep('grep -rnE foo f'), 'rg -n foo f')
+  assert.equal(toRipgrep("grep -En '(a)\\1' f"), "grep -En '(a)\\1' f")
+  assert.equal(toRipgrep("grep -F 'a.b' f"), "rg -F 'a.b' f")
+  assert.equal(toRipgrep("grep -P '\\d' f"), "grep -P '\\d' f")
+})
+
 test('grep keeps its pipe and its quoting', { skip: !hasRg }, () => {
   assert.equal(toRipgrep("grep -rn 'a b' src | head -5"), "rg -n 'a b' src | head -5")
   assert.equal(toRipgrep('grep -c ERROR log.txt'), 'rg -c ERROR log.txt')
