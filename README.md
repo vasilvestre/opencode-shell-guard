@@ -1,7 +1,7 @@
 # opencode-shell-guard
 
 Fixes the shell commands an agent keeps getting wrong, and stops repeated commands,
-in OpenCode v2. One hook, `ctx.shell.hook("create.before")`, four jobs.
+in OpenCode v2. One hook, `ctx.shell.hook("create.before")`, five jobs.
 
 Each job exists because a sentence in `AGENTS.md` was measured and ignored. Where a
 measurement is quoted below, it comes from 24 720 shell calls in seventeen days of
@@ -72,7 +72,23 @@ or report the blocker to the user.
 
 Measured: one session ran the same `grep` 4 131 times.
 
-### 5. Everything else goes through `rtk`
+### 5. A shell read is refused
+
+`cat file`, `head -n 20 file`, `tail file` and `sed -n '1,50p' file` print a file
+with no line numbers and leave it unread for the edit tool. The command is
+replaced by a message that points at the `read` tool with offset and limit:
+
+```text
+shell-guard: refusing a shell read. Use the read tool with offset and limit instead: it returns line numbers and records the file as read.
+```
+
+A pipe, a redirection, a heredoc, `tail -f` and a multi-line script stay
+untouched: the output goes to another command, not to the model.
+
+Measured: 7 229 `sed -n` and 5 186 `cat` calls in 48 days, and still 1 665 and
+1 321 in the four days ending 18 December 2026, after 1.2 shipped.
+
+### 6. Everything else goes through `rtk`
 
 Each remaining command goes through `rtk hook opencode "<cmd>"`. rtk answers `{}` when
 a rewrite would change what the permission rules decide, so a rewrite never widens what
@@ -96,7 +112,7 @@ Each line has this shape:
 ```
 
 - `action` is `rewrite` or `block`.
-- `kind` is `cd`, `grep`, `sed`, `repeat` or `rtk`.
+- `kind` is `cd`, `grep`, `sed`, `repeat`, `read` or `rtk`.
 
 The plugin logs the action and the kind, never the command text. A logging error never breaks the hook.
 
@@ -105,8 +121,9 @@ The plugin logs the action and the kind, never the command text. A logging error
 - It does not turn a shell command into a tool call. A hook receives a string and
   returns a string, so it can point `grep` at `rg`, never at the `grep` tool.
 - It does not touch commands containing `$(...)` or a backtick.
-- It does not rewrite `cat`, `ls`, `find` or `sed` reading. Those were measured and
-  left alone: `ls -la` needs what `glob` cannot show, and `sed -n 1,5p` is a read.
+- It does not block `ls` or `find`: `ls -la` shows permissions and sizes that
+  `glob` does not. It blocks a plain file read (`cat`, `head`, `tail`, `sed -n`),
+  and leaves a piped, redirected or followed read alone.
 
 Atuin and similar history tools record the command before the hook runs. A `grep`
 command still appears as `grep` in your history. Atuin cannot confirm a rewrite,

@@ -17,6 +17,9 @@
 // 4. Point `grep -r` at `rg` and stop `sed -i`. Measured over seventeen days of
 //    OpenCode v2 sessions: 9 221 bare `grep` and 2 128 `sed -i` calls. A
 //    sentence in AGENTS.md does not move those numbers, a rewrite does.
+// 5. Refuse a plain shell read (`cat`, `head`, `tail`, `sed -n` on a file) and
+//    point at the `read` tool. Measured over 48 days: 7 229 `sed -n` and
+//    5 186 `cat` calls, still 1 665 and 1 321 in the four days after 1.2 shipped.
 
 import { execFileSync } from 'node:child_process'
 import { resolve } from 'node:path'
@@ -38,6 +41,10 @@ const LOOP_MESSAGE =
 const SED_MESSAGE =
   'shell-guard: sed -i rewrites a file with no diff and no undo. ' +
   'Use the edit tool with oldString and newString instead.'
+
+const READ_MESSAGE =
+  'shell-guard: refusing a shell read. Use the read tool with offset and limit instead: ' +
+  'it returns line numbers and records the file as read.'
 
 // A quoted string is printed with printf so the message cannot be shell-expanded.
 function blocked(message) {
@@ -148,6 +155,28 @@ export function editsInPlace(command) {
     .some((flag) => flag === '--in-place' || flag.startsWith('--in-place=') || /^-[a-zA-Z]*i/.test(flag))
 }
 
+const SHELL_READERS = new Set(['cat', 'head', 'tail', 'sed'])
+
+// A plain file read through the shell: `cat f`, `head -n 5 f`, `tail f`,
+// `sed -n '1,5p' f`. A pipe, a redirection, a heredoc or a multi-line script
+// does something else with the output, so those stay untouched.
+export function readsFile(command) {
+  if (/[<>|]/.test(command) || command.includes('\n')) return false
+  const [prog, ...tokens] = command.trim().split(/\s+/)
+  if (!SHELL_READERS.has(prog)) return false
+  const flags = tokens.filter((token) => token.startsWith('-'))
+  const operands = tokens.filter((token) => !token.startsWith('-'))
+  // `tail -f` follows a live file, it does not read it once.
+  if (prog === 'tail' && flags.some((flag) => /^-[a-zA-Z]*[fF]/.test(flag) || flag.startsWith('--follow'))) return false
+  if (prog === 'sed') {
+    const prints = flags.some((flag) => /^-[a-zA-Z]*n/.test(flag) || flag.startsWith('--quiet') || flag.startsWith('--silent'))
+    // The first operand is the sed script; the file comes after it.
+    if (!prints || operands.length < 2) return false
+  } else if (operands.length < 1) return false
+  if (operands.some((token) => /^\/(dev|proc)\//.test(token))) return false
+  return true
+}
+
 // The hook sees one command string, but most calls chain several: `cd x && grep -r`
 // then `; sed -i`. Splitting on the operators lets each segment be rewritten on its
 // own; without it the guard only ever reached the command at position zero.
@@ -188,6 +217,8 @@ export function splitChain(command) {
 
 function guardSegments(command, onEvent) {
   const parts = splitChain(command)
+  // A read piped into another command feeds a filter, not the model's eyes.
+  const piped = parts.some((part) => part.sep === ' | ')
   let changed = false
   const out = parts.map((part) => {
     const text = part.text.trim()
@@ -197,6 +228,11 @@ function guardSegments(command, onEvent) {
       onEvent?.({ action: 'block', kind: 'sed' })
       // Braced, so `a && { ...; exit 1; } && b` still stops b.
       return { text: `{ ${blocked(SED_MESSAGE)}; }`, sep: part.sep }
+    }
+    if (!piped && readsFile(text)) {
+      changed = true
+      onEvent?.({ action: 'block', kind: 'read' })
+      return { text: `{ ${blocked(READ_MESSAGE)}; }`, sep: part.sep }
     }
     const rg = toRipgrep(text)
     if (rg === text) return part
@@ -285,19 +321,21 @@ function substitutionEnd(command, start) {
   return -1
 }
 
-// Rewrite the grep segments inside one substitution body. A `sed -i` segment
-// bails the whole command (returns null): blocking inside `$(...)` would
-// capture the message instead of failing the command.
+// Rewrite the grep segments inside one substitution body. A `sed -i` or read
+// segment bails the whole command (returns null): blocking inside `$(...)`
+// would capture the message instead of failing the command.
 function rewriteSubstitution(inner, events) {
+  const parts = splitChain(inner)
+  const piped = parts.some((part) => part.sep === ' | ')
   let changed = false
   const out = []
-  for (const part of splitChain(inner)) {
+  for (const part of parts) {
     const text = part.text.trim()
     if (!text) {
       out.push(part)
       continue
     }
-    if (editsInPlace(text)) return null
+    if (editsInPlace(text) || (!piped && readsFile(text))) return null
     const rg = toRipgrep(text)
     if (rg === text) {
       out.push(part)

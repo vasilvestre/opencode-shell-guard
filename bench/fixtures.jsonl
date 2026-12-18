@@ -2,6 +2,9 @@
 {"name":"grep fixed","command":"grep -n TODO app.js","cwd":"/repo","expect":{"action":"rewrite","kind":"grep"}}
 {"name":"sed in place","command":"sed -i 's/a/b/' file.txt","cwd":"/repo","expect":{"action":"block","kind":"sed"}}
 {"name":"sed in place inside chain","command":"sed -i 's/a/b/' file.txt && ls","cwd":"/repo","expect":{"action":"block","kind":"sed"}}
+{"name":"cat read","command":"cat file.txt","cwd":"/repo","expect":{"action":"block","kind":"read"}}
+{"name":"sed -n read","command":"sed -n '1,50p' file.txt","cwd":"/repo","expect":{"action":"block","kind":"read"}}
+{"name":"piped cat stays","command":"cat file.txt | jq .","cwd":"/repo","expect":null}
 {"name":"leading cd moved to cwd","command":"cd /tmp && ls -la","cwd":"/repo","expect":{"action":"rewrite","kind":"cd"}}
 {"name":"leading cd with relative path","command":"cd sub && git status","cwd":"/repo","expect":{"action":"rewrite","kind":"cd"}}
 {"name":"cd with variable stays, rtk rewrites ls","command":"cd \"$HOME/x\" && ls","cwd":"/repo","expect":{"action":"rewrite","kind":"rtk"}}

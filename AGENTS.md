@@ -3,15 +3,16 @@
 ## What this repo ships
 
 One OpenCode v2 plugin with no tools. It hooks `ctx.shell.hook("create.before")`
-and does four things to each shell command: it moves a prefix `cd` into the tool
-cwd, it rewrites `grep` to `rg` segment by segment, it refuses `sed -i`, and it
-stops a command the model repeats. Everything else goes through `rtk`.
+and does five things to each shell command: it moves a prefix `cd` into the tool
+cwd, it rewrites `grep` to `rg` segment by segment, it refuses `sed -i`, it
+refuses a plain shell read, and it stops a command the model repeats. Everything
+else goes through `rtk`.
 
 ## Layout
 
 | File | Role |
 | --- | --- |
-| `index.js` | `guardChain`, `toRipgrep`, `editsInPlace`, `splitChain`, `extractCwd`, `repeated`, `rewrite`, the hook |
+| `index.js` | `guardChain`, `toRipgrep`, `editsInPlace`, `readsFile`, `splitChain`, `extractCwd`, `repeated`, `rewrite`, the hook |
 | `index.test.mjs` | The whole test suite, `node --test` |
 
 ## Hard rules
@@ -37,6 +38,10 @@ stops a command the model repeats. Everything else goes through `rtk`.
   `--include`/`--exclude`/`--exclude-dir` mappings.
 - `rg` respects `.gitignore` and `grep -r` does not. This is a documented behavior
   change, not a bug: it keeps the shell path consistent with the `grep` tool.
+- A plain read (`cat`, `head`, `tail`, `sed -n` on a file) is blocked with a
+  message that points at the `read` tool. A pipe, a redirection, a heredoc,
+  `tail -f` and a multi-line script stay untouched. Inside `$(...)` a read bails
+  the whole command, the same way `sed -i` does.
 
 ## Before you commit
 

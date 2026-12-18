@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import plugin, { editsInPlace, extractCwd, guardChain, repeated, rewrite, rgLongFlags, splitChain, toRipgrep } from './index.js'
+import plugin, { editsInPlace, extractCwd, guardChain, readsFile, repeated, rewrite, rgLongFlags, splitChain, toRipgrep } from './index.js'
 
 // Drive the hook the way OpenCode does, with a fake ctx.
 async function harness(options = {}) {
@@ -114,6 +114,36 @@ test('sed -i is caught, sed reading is not', () => {
   assert.equal(editsInPlace('sed -ni s/a/b/ x'), true)
   assert.equal(editsInPlace('sed -n 1,5p x'), false)
   assert.equal(editsInPlace('sed --in-place s/a/b/ x'), true)
+})
+
+test('a plain shell read is caught, a pipe or a redirect is not', () => {
+  assert.equal(readsFile('cat file.txt'), true)
+  assert.equal(readsFile('cat -n file.txt'), true)
+  assert.equal(readsFile('head -n 20 file.txt'), true)
+  assert.equal(readsFile('tail -n 20 file.txt'), true)
+  assert.equal(readsFile("sed -n '1,50p' file.txt"), true)
+  assert.equal(readsFile('sed -n 1,50p file.txt'), true)
+  assert.equal(readsFile('tail -f log.txt'), false)
+  assert.equal(readsFile("sed -n 's/a/b/p'"), false)
+  assert.equal(readsFile('cat file.txt | jq .'), false)
+  assert.equal(readsFile('cat file.txt > copy.txt'), false)
+  assert.equal(readsFile("cat <<'EOF' > file.txt"), false)
+  assert.equal(readsFile('cat /dev/null'), false)
+  assert.equal(readsFile('ls -la'), false)
+  assert.equal(readsFile('echo $(cat file.txt)'), false)
+})
+
+test('a shell read is blocked and points at the read tool', () => {
+  const out = guardChain('cat file.txt')
+  assert.match(out, /^\{ printf '.*read tool.*; exit 1; \}$/)
+  const chained = guardChain('git status && cat file.txt')
+  assert.match(chained, /^git status && \{ printf '.*read tool.*; exit 1; \}$/)
+  assert.equal(guardChain('cat file.txt | jq .'), 'cat file.txt | jq .')
+})
+
+test('a shell read inside a substitution keeps the command untouched', () => {
+  assert.equal(guardChain('echo $(cat file.txt)'), 'echo $(cat file.txt)')
+  assert.equal(guardChain('echo $(cat file.txt | jq .)'), 'echo $(cat file.txt | jq .)')
 })
 
 test('a chain keeps its operators and its quoted separators', () => {
