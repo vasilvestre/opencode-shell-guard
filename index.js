@@ -46,6 +46,14 @@ const READ_MESSAGE =
   'shell-guard: refusing a shell read. Use the read tool with offset and limit instead: ' +
   'it returns line numbers and records the file as read.'
 
+// One line in every request's system prompt. A refused read or sed -i costs
+// a whole extra request that resends the context; this line costs about 40
+// tokens per request, so it pays as soon as it prevents one refusal in a few
+// hundred requests. The refusal stays as the safety net.
+export const HINT =
+  'Shell: read files with the read tool (offset, limit), not cat, head, tail or sed -n; ' +
+  'change files with the edit tool, not sed -i. The shell refuses those commands.'
+
 // A quoted string is printed with printf so the message cannot be shell-expanded.
 function blocked(message) {
   return `printf '%s\\n' '${message}' >&2; exit 1`
@@ -403,6 +411,13 @@ export default {
   async setup(ctx) {
     const log = makeLogger('opencode-shell-guard', ctx?.options)
     const emit = (fields) => log('shell', fields)
+
+    // Subagents get the hint too: workers use the shell as much as the parent.
+    if (ctx?.options?.hint !== false && typeof ctx?.session?.hook === 'function') {
+      await ctx.session.hook('context', (event) => {
+        if (Array.isArray(event?.system)) event.system.push({ type: 'text', text: HINT })
+      })
+    }
 
     await ctx.shell.hook('create.before', (event) => {
       if (typeof event.command !== 'string' || event.command.length === 0) return
