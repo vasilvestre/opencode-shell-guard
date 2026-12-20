@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import plugin, { editsInPlace, extractCwd, guardChain, readsFile, repeated, rewrite, rgLongFlags, splitChain, toRipgrep } from './index.js'
+import plugin, { HINT, editsInPlace, extractCwd, guardChain, readsFile, repeated, rewrite, rgLongFlags, splitChain, toRipgrep } from './index.js'
 
 // Drive the hook the way OpenCode does, with a fake ctx.
 async function harness(options = {}) {
@@ -264,4 +264,42 @@ test('logs a repeat block', async () => {
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+// The hint goes into every request's system prompt unless `hint: false`.
+async function contextHook(options) {
+  let context
+  const ctx = {
+    options,
+    location: { directory: '/tmp' },
+    shell: { hook: async () => ({ dispose: async () => {} }) },
+    session: {
+      hook: async (name, cb) => {
+        if (name === 'context') context = cb
+        return { dispose: async () => {} }
+      },
+    },
+  }
+  await plugin.setup(ctx)
+  return context
+}
+
+test('adds the shell hint to the system prompt', async () => {
+  const context = await contextHook({})
+  assert.equal(typeof context, 'function', 'context must be registered')
+  const event = { system: [{ type: 'text', text: 'base' }] }
+  await context(event)
+  assert.deepEqual(event.system.at(-1), { type: 'text', text: HINT })
+  assert.match(HINT, /read tool/)
+  assert.match(HINT, /edit tool/)
+  assert.ok(HINT.length < 200, 'the hint stays short: it is sent with every request')
+})
+
+test('hint: false leaves the system prompt alone', async () => {
+  assert.equal(await contextHook({ hint: false }), undefined)
+})
+
+test('a context without session hooks still registers the shell hook', async () => {
+  const run = await harness({})
+  assert.equal(typeof run, 'function')
 })

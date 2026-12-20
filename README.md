@@ -95,6 +95,20 @@ a rewrite would change what the permission rules decide, so a rewrite never wide
 may run. Heredocs and multi-line scripts pass through unchanged. A command the guard
 already rewrote skips rtk, so nothing is rewritten twice.
 
+## Hint in the system prompt
+
+Every refused `cat` or `sed -i` costs the model a whole extra request, which resends the context. To avoid most of them, the plugin adds one line to the system prompt of every request, about 40 tokens:
+
+> Shell: read files with the read tool (offset, limit), not cat, head, tail or sed -n; change files with the edit tool, not sed -i. The shell refuses those commands.
+
+The refusals stay as the safety net. Set `hint` to `false` to drop the line, for example to measure its effect:
+
+```jsonc
+{
+  "plugins": [["@vasilvestre/opencode-shell-guard", { "hint": false }]]
+}
+```
+
 ## Logging
 
 Logging is off by default. Set `log` to a file path and the plugin appends one JSON line per rewrite or block. Set it to `true` or `"1"` to use `~/.local/share/opencode/plugin-metrics.jsonl`. The `OPENCODE_PLUGIN_LOG` environment variable does the same when the option is absent.

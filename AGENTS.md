@@ -2,8 +2,9 @@
 
 ## What this repo ships
 
-One OpenCode v2 plugin with no tools. It hooks `ctx.shell.hook("create.before")`
-and does five things to each shell command: it moves a prefix `cd` into the tool
+One OpenCode v2 plugin with no tools. It adds one short hint to the system
+prompt through `ctx.session.hook("context")` (off with `hint: false`), and it
+hooks `ctx.shell.hook("create.before")` to do five things to each shell command: it moves a prefix `cd` into the tool
 cwd, it rewrites `grep` to `rg` segment by segment, it refuses `sed -i`, it
 refuses a plain shell read, and it stops a command the model repeats. Everything
 else goes through `rtk`.
@@ -28,6 +29,9 @@ else goes through `rtk`.
 - `rtk` missing, slow to answer or printing garbage must all leave the command
   unchanged. `rewrite` catches everything on purpose.
 - No dependency outside `node:` builtins.
+- The system prompt hint is sent with every request: keep `HINT` under 200
+  characters, and keep the refusals. The hint prevents most of them; the
+  refusal still catches the rest.
 - The guard walks every segment of a chain, split on `&&`, `||`, `|` and `;`, and
   rewrites grep inside a simple `$(...)` substitution. A backtick, a nested
   `$(`, or unbalanced quotes leave the whole command untouched. Do not narrow it
