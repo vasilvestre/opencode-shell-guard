@@ -266,7 +266,8 @@ test('logs a repeat block', async () => {
   }
 })
 
-// The hint goes into every request's system prompt unless `hint: false`.
+// The hint goes into a request's system prompt that carries the shell tool,
+// unless `hint: false` or the agent is in `skipAgents`.
 async function contextHook(options) {
   let context
   const ctx = {
@@ -284,15 +285,50 @@ async function contextHook(options) {
   return context
 }
 
-test('adds the shell hint to the system prompt', async () => {
-  const context = await contextHook({})
+async function systemAfter(options, event) {
+  const context = await contextHook(options)
   assert.equal(typeof context, 'function', 'context must be registered')
-  const event = { system: [{ type: 'text', text: 'base' }] }
   await context(event)
-  assert.deepEqual(event.system.at(-1), { type: 'text', text: HINT })
+  return event.system
+}
+
+test('adds the shell hint when the request has the shell tool', async () => {
+  const base = { type: 'text', text: 'base' }
+  const system = await systemAfter({}, { system: [base], tools: { shell: {}, read: {} } })
+  assert.deepEqual(system.at(-1), { type: 'text', text: HINT })
   assert.match(HINT, /read tool/)
   assert.match(HINT, /edit tool/)
-  assert.ok(HINT.length < 200, 'the hint stays short: it is sent with every request')
+  assert.ok(HINT.length < 200, 'the hint stays short: it is sent with each shell request')
+})
+
+test('leaves the system prompt alone when the shell tool is absent', async () => {
+  const base = { type: 'text', text: 'base' }
+  const system = await systemAfter({}, { system: [base], tools: { read: {}, grep: {} } })
+  assert.deepEqual(system, [base])
+})
+
+test('adds the shell hint when the tool map is absent', async () => {
+  const base = { type: 'text', text: 'base' }
+  const system = await systemAfter({}, { system: [base] })
+  assert.deepEqual(system.at(-1), { type: 'text', text: HINT })
+})
+
+test('a subagent with the shell tool gets the hint', async () => {
+  const base = { type: 'text', text: 'base' }
+  const event = { system: [base], agent: 'worker', parentID: 'ses_parent', tools: { shell: {} } }
+  const system = await systemAfter({}, event)
+  assert.deepEqual(system.at(-1), { type: 'text', text: HINT })
+})
+
+test('skipAgents skips the named agents only', async () => {
+  const base = { type: 'text', text: 'base' }
+  const options = { skipAgents: ['reviewer', 'plan'] }
+  const skipped = await systemAfter(options, { system: [base], agent: 'reviewer', tools: { shell: {} } })
+  assert.deepEqual(skipped, [base])
+  const kept = await systemAfter(options, { system: [base], agent: 'build', tools: { shell: {} } })
+  assert.deepEqual(kept.at(-1), { type: 'text', text: HINT })
+  const single = await systemAfter({ skipAgents: 'reviewer' }, { system: [base], agent: 'reviewer', tools: { shell: {} } })
+  assert.deepEqual(single, [base])
 })
 
 test('hint: false leaves the system prompt alone', async () => {

@@ -97,11 +97,21 @@ already rewrote skips rtk, so nothing is rewritten twice.
 
 ## Hint in the system prompt
 
-Every refused `cat` or `sed -i` costs the model a whole extra request, which resends the context. To avoid most of them, the plugin adds one line to the system prompt of every request, about 40 tokens:
+Every refused `cat` or `sed -i` costs the model a whole extra request, which resends the context. To avoid most of them, the plugin adds one line to the system prompt, about 40 tokens:
 
 > Shell: read files with the read tool (offset, limit), not cat, head, tail or sed -n; change files with the edit tool, not sed -i. The shell refuses those commands.
 
-The refusals stay as the safety net. Set `hint` to `false` to drop the line, for example to measure its effect:
+The line is added only when the request carries the `shell` tool. A subagent with the shell tool gets the line too. When the request has no tool map, the plugin adds the line because it cannot tell. When the tool map exists and lacks `shell`, the plugin adds nothing.
+
+The refusals stay as the safety net. Set `skipAgents` to one agent id or a list of them to skip those agents:
+
+```jsonc
+{
+  "plugins": [["@vasilvestre/opencode-shell-guard", { "skipAgents": ["reviewer", "plan"] }]]
+}
+```
+
+Set `hint` to `false` to drop the line for every request, for example to measure its effect:
 
 ```jsonc
 {
