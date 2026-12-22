@@ -144,7 +144,7 @@ The plugin logs the action and the kind, never the command text. A logging error
 
 - It does not turn a shell command into a tool call. A hook receives a string and
   returns a string, so it can point `grep` at `rg`, never at the `grep` tool.
-- It does not touch commands containing `$(...)` or a backtick.
+- It rewrites `grep` inside a simple `$(...)` substitution. A backtick, a nested `$(`, or unbalanced quotes leave the whole command untouched.
 - It does not block `ls` or `find`: `ls -la` shows permissions and sizes that
   `glob` does not. It blocks a plain file read (`cat`, `head`, `tail`, `sed -n`),
   and leaves a piped, redirected or followed read alone.
