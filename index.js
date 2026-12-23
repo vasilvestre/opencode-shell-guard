@@ -50,9 +50,12 @@ const READ_MESSAGE =
 // costs a whole extra request that resends the context; this line costs about
 // 40 tokens per request, so it pays as soon as it prevents one refusal in a few
 // hundred requests. The refusal stays as the safety net.
+// A shell grep is only discouraged: rewritten to rg it still answers, while a
+// refusal would cost the extra request this line exists to avoid.
 export const HINT =
-  'Shell: read files with the read tool (offset, limit), not cat, head, tail or sed -n; ' +
-  'change files with the edit tool, not sed -i. The shell refuses those commands.'
+  'Shell: use the read tool (offset, limit), not cat, head, tail or sed -n; ' +
+  'the edit tool, not sed -i; the grep tool, not grep or rg. ' +
+  'The shell refuses plain reads and sed -i.'
 
 // `skipAgents` takes one agent id or a list of them.
 function skipAgentSet(value) {
