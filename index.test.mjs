@@ -298,6 +298,7 @@ test('adds the shell hint when the request has the shell tool', async () => {
   assert.deepEqual(system.at(-1), { type: 'text', text: HINT })
   assert.match(HINT, /read tool/)
   assert.match(HINT, /edit tool/)
+  assert.match(HINT, /grep tool/)
   assert.ok(HINT.length < 200, 'the hint stays short: it is sent with each shell request')
 })
 

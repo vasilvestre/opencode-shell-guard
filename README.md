@@ -99,7 +99,9 @@ already rewrote skips rtk, so nothing is rewritten twice.
 
 Every refused `cat` or `sed -i` costs the model a whole extra request, which resends the context. To avoid most of them, the plugin adds one line to the system prompt, about 40 tokens:
 
-> Shell: read files with the read tool (offset, limit), not cat, head, tail or sed -n; change files with the edit tool, not sed -i. The shell refuses those commands.
+> Shell: use the read tool (offset, limit), not cat, head, tail or sed -n; the edit tool, not sed -i; the grep tool, not grep or rg. The shell refuses plain reads and sed -i.
+
+A shell `grep` is discouraged, not refused. Rewritten to `rg` it still gives an answer, and a refusal would cost one more request.
 
 The line is added only when the request carries the `shell` tool. A subagent with the shell tool gets the line too. When the request has no tool map, the plugin adds the line because it cannot tell. When the tool map exists and lacks `shell`, the plugin adds nothing.
 
