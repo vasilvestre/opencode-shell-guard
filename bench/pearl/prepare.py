@@ -149,9 +149,9 @@ if __name__ == '__main__':
     shutil.copytree(here.parent.parent / 'node_modules', plugin / 'node_modules')
     for name in ('index.js', 'package.json'):
         shutil.copy(here.parent.parent / name, plugin)
-    # The last version that refused a read inside a chain or a loop.
+    # The version to compare with.
     shutil.copytree(plugin, work / 'before')
-    (work / 'before/index.js').write_bytes(subprocess.run(['git', '-C', here, 'show', 'v1.4.2:index.js'], check=True, capture_output=True).stdout)
+    (work / 'before/index.js').write_bytes(subprocess.run(['git', '-C', here, 'show', 'v1.4.3:index.js'], check=True, capture_output=True).stdout)
     (work / 'hint').mkdir()
     shutil.copy(here / 'hint.js', work / 'hint/index.js')
     (work / 'hint/package.json').write_text('{"name": "bench-hint", "type": "module", "main": "./index.js"}')
