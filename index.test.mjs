@@ -136,9 +136,18 @@ test('a plain shell read is caught, a pipe or a redirect is not', () => {
 test('a shell read is blocked and points at the read tool', () => {
   const out = guardChain('cat file.txt')
   assert.match(out, /^\{ printf '.*read tool.*; exit 1; \}$/)
-  const chained = guardChain('git status && cat file.txt')
-  assert.match(chained, /^git status && \{ printf '.*read tool.*; exit 1; \}$/)
   assert.equal(guardChain('cat file.txt | jq .'), 'cat file.txt | jq .')
+})
+
+test('a read in a chain or a loop runs, so the other commands are not lost', () => {
+  for (const command of [
+    'git status && cat file.txt',
+    'head -n 20 a.log; wc -l b.log',
+    'cat a.txt; cat b.txt',
+    'for f in src/*.js; do cat "$f"; done',
+  ]) assert.equal(guardChain(command), command)
+  assert.match(guardChain('cat a.txt; sed -i s/a/b/ a.txt'), /^cat a\.txt; \{ printf '.*edit tool/)
+  assert.match(guardChain('cat a.txt;'), /read tool/)
 })
 
 test('a shell read inside a substitution keeps the command untouched', () => {
@@ -339,4 +348,20 @@ test('hint: false leaves the system prompt alone', async () => {
 test('a context without session hooks still registers the shell hook', async () => {
   const run = await harness({})
   assert.equal(typeof run, 'function')
+})
+
+test('a grep that rg would read differently stays on grep', () => {
+  // rg finds nothing for the first four and reports no error for three of them.
+  for (const command of [
+    'grep -rn "limits\\|timeout" lib',
+    'grep -n "call(" lib/a.js',
+    'grep -rn "x+y" lib',
+    'grep -rn "\\(limits\\)" lib',
+    'grep limits lib -rn', // rg reads -r as --replace
+    'grep "limits|timeout" lib -rnE', // rg reads -E as an encoding
+    'grep -rIn limits lib', // rg reads -I as --no-filename
+  ]) assert.equal(toRipgrep(command), command)
+  assert.equal(toRipgrep('grep -rnE "limits|timeout" lib'), 'rg -n "limits|timeout" lib')
+  assert.equal(toRipgrep('grep -rnF "call(" lib'), 'rg -nF "call(" lib')
+  assert.equal(toRipgrep('grep -rn limits lib | grep "a\\|b"'), 'rg -n limits lib | grep "a\\|b"')
 })

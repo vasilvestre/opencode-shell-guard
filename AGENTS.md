@@ -49,8 +49,8 @@ else goes through `rtk`.
   change, not a bug: it keeps the shell path consistent with the `grep` tool.
 - A plain read (`cat`, `head`, `tail`, `sed -n` on a file) is blocked with a
   message that points at the `read` tool. A pipe, a redirection, a heredoc,
-  `tail -f` and a multi-line script stay untouched. Inside `$(...)` a read bails
-  the whole command, the same way `sed -i` does.
+  `tail -f`, a chain, a loop and a multi-line script stay untouched. Inside
+  `$(...)` a read bails the whole command, the same way `sed -i` does.
 
 ## Before you commit
 

@@ -19,8 +19,12 @@ grep accepts `--include` after the pattern, ripgrep does not.
 
 Before a command is rewritten, its long flags are checked against `rg --help`. One
 flag ripgrep does not know and the whole command fails, so an unknown flag leaves
-the `grep` alone. `-h` and `-L` also stay on `grep`: in ripgrep they mean help and
-follow.
+the `grep` alone. `-h`, `-L` and `-I` also stay on `grep`: in ripgrep they mean help,
+follow and no file name.
+
+Without `-E`, `grep` reads `a\|b` as a choice and `f(` as text. ripgrep reads both the other
+way round and finds nothing, often without an error. A pattern with `+ ? ( ) { } |` therefore
+stays on `grep`, unless the command has `-E` or `-F`.
 
 The hook reads the whole command, not only its first word: `cd x && grep -r` and
 `make; grep -n` are both rewritten, segment by segment.
@@ -84,8 +88,10 @@ replaced by a message that points at the `read` tool with offset and limit:
 shell-guard: refusing a shell read. Use the read tool with offset and limit instead: it returns line numbers and records the file as read.
 ```
 
-A pipe, a redirection, a heredoc, `tail -f` and a multi-line script stay
-untouched: the output goes to another command, not to the model.
+Only a read that is the whole command is refused, with or without a leading `cd`. In a chain or a
+loop, a refusal would also lose the other commands, so `head a.log; wc -l *.log` and
+`for f in src/*.js; do cat "$f"; done` run. A pipe, a redirection, a heredoc, `tail -f` and a
+multi-line script stay untouched too.
 
 Measured: 7 229 `sed -n` and 5 186 `cat` calls in 48 days, and still 1 665 and
 1 321 in the four days ending 18 December 2026, after 1.2 shipped.
@@ -150,8 +156,8 @@ The plugin logs the action and the kind, never the command text. A logging error
   returns a string, so it can point `grep` at `rg`, never at the `grep` tool.
 - It rewrites `grep` inside a simple `$(...)` substitution. A backtick, a nested `$(`, or unbalanced quotes leave the whole command untouched.
 - It does not block `ls` or `find`: `ls -la` shows permissions and sizes that
-  `glob` does not. It blocks a plain file read (`cat`, `head`, `tail`, `sed -n`),
-  and leaves a piped, redirected or followed read alone.
+  `glob` does not. It blocks a file read that is the whole command (`cat`, `head`,
+  `tail`, `sed -n`), and leaves a chained, piped, redirected or followed read alone.
 
 Atuin and similar history tools record the command before the hook runs. A `grep`
 command still appears as `grep` in your history. Atuin cannot confirm a rewrite,

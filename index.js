@@ -17,7 +17,7 @@
 // 4. Point `grep -r` at `rg` and stop `sed -i`. Measured over seventeen days of
 //    OpenCode v2 sessions: 9 221 bare `grep` and 2 128 `sed -i` calls. A
 //    sentence in AGENTS.md does not move those numbers, a rewrite does.
-// 5. Refuse a plain shell read (`cat`, `head`, `tail`, `sed -n` on a file) and
+// 5. Refuse a lone shell read (`cat`, `head`, `tail`, `sed -n` on a file) and
 //    point at the `read` tool. Measured over 48 days: 7 229 `sed -n` and
 //    5 186 `cat` calls, still 1 665 and 1 321 in the four days after 1.2 shipped.
 
@@ -95,8 +95,9 @@ export function rewrite(command) {
 // Flags whose meaning is identical in ripgrep. Anything else returns the command
 // unchanged: a wrong rewrite is worse than a slow grep.
 // -h and -L mean something else in rg (help, follow), so they bail like an unknown flag.
-// -E is dropped below: rg reads extended regex by default. -P stays out: rg has no -P.
-const GREP_SHORT = new Set(['r', 'R', 'n', 'i', 'l', 'c', 'o', 'w', 's', 'I', 'q', 'v', 'F', 'E'])
+// So does -I: rg drops the file names. -E is dropped below: rg reads extended regex
+// by default. -P stays out: it needs an rg built with PCRE2.
+const GREP_SHORT = new Set(['r', 'R', 'n', 'i', 'l', 'c', 'o', 'w', 's', 'q', 'v', 'F', 'E'])
 
 // Read the flags rg accepts instead of keeping a second hand-written list: the
 // first version shipped --include to rg and made the command fail.
@@ -153,6 +154,13 @@ export function toRipgrep(command) {
     const kept = [...letters].filter((letter) => letter !== 'r' && letter !== 'R' && letter !== 'E').join('')
     if (kept) out.push(`-${kept}`)
   }
+  const own = splitChain(m[2])[0].text
+  // Without -E, grep reads `a\|b` as a choice and `f(` as text; rg reads both the
+  // other way round, and finds nothing without an error. rtk handles those.
+  const short = flags.filter((flag) => !flag.startsWith('--')).join('')
+  if (!/[EF]/.test(short) && /[+?(){}|]/.test(own)) return command
+  // After the pattern, -r means --replace to rg and -E an encoding.
+  if (/\s-[a-zA-Z]*[rREIhL]/.test(own)) return command
   const rest = m[2]
     .replace(/(^|\s)--include=(\S+)/g, ' -g $2')
     .replace(/(^|\s)--exclude=(\S+)/g, (_, space, glob) => ` -g ${negated(glob)}`)
@@ -241,8 +249,10 @@ export function splitChain(command) {
 
 function guardSegments(command, onEvent) {
   const parts = splitChain(command)
-  // A read piped into another command feeds a filter, not the model's eyes.
-  const piped = parts.some((part) => part.sep === ' | ')
+  // Only a read that is the whole command is refused. In a chain or a loop the
+  // refusal also loses the other commands, and the model then opens every file
+  // one by one: 53 of 58 refusals in bench/pearl were of that kind.
+  const alone = parts.filter((part) => part.text.trim()).length === 1
   let changed = false
   const out = parts.map((part) => {
     const text = part.text.trim()
@@ -253,7 +263,7 @@ function guardSegments(command, onEvent) {
       // Braced, so `a && { ...; exit 1; } && b` still stops b.
       return { text: `{ ${blocked(SED_MESSAGE)}; }`, sep: part.sep }
     }
-    if (!piped && readsFile(text)) {
+    if (alone && readsFile(text)) {
       changed = true
       onEvent?.({ action: 'block', kind: 'read' })
       return { text: `{ ${blocked(READ_MESSAGE)}; }`, sep: part.sep }
