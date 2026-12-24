@@ -350,7 +350,7 @@ test('a context without session hooks still registers the shell hook', async () 
   assert.equal(typeof run, 'function')
 })
 
-test('a grep that rg would read differently stays on grep', () => {
+test('a grep that rg would read differently stays on grep', { skip: !hasRg }, () => {
   // rg finds nothing for the first four and reports no error for three of them.
   for (const command of [
     'grep -rn "limits\\|timeout" lib',
