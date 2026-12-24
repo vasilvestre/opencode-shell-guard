@@ -105,9 +105,9 @@ already rewrote skips rtk, so nothing is rewritten twice.
 
 ## Hint in the system prompt
 
-Every refused `cat` or `sed -i` costs the model a whole extra request, which resends the context. To avoid most of them, the plugin adds one line to the system prompt, about 40 tokens:
+Every refused `cat` or `sed -i` costs the model a whole extra request, which resends the context. To avoid most of them, the plugin adds one line to the system prompt, about 50 tokens:
 
-> Shell: use the read tool (offset, limit), not cat, head, tail or sed -n; the edit tool, not sed -i; the grep tool, not grep or rg. The shell refuses plain reads and sed -i.
+> Shell: use the read tool, not cat, head, tail or sed -n; the grep tool, not grep or rg; the edit tool for one file, perl -pi for the same change in many. The shell refuses plain reads and sed -i.
 
 A shell `grep` is discouraged, not refused. Rewritten to `rg` it still gives an answer, and a refusal would cost one more request.
 

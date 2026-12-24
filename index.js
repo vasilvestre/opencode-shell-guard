@@ -48,13 +48,15 @@ const READ_MESSAGE =
 
 // One line in each request that carries the shell tool. A refused read or sed -i
 // costs a whole extra request that resends the context; this line costs about
-// 40 tokens per request, so it pays as soon as it prevents one refusal in a few
+// 50 tokens per request, so it pays as soon as it prevents one refusal in a few
 // hundred requests. The refusal stays as the safety net.
+// Without the sentence on many files, muse-ember-1.1 renamed over 25 files with one
+// edit per file, for almost three times the cost (bench/pearl, task rename).
 // A shell grep is only discouraged: rewritten to rg it still answers, while a
 // refusal would cost the extra request this line exists to avoid.
 export const HINT =
-  'Shell: use the read tool (offset, limit), not cat, head, tail or sed -n; ' +
-  'the edit tool, not sed -i; the grep tool, not grep or rg. ' +
+  'Shell: use the read tool, not cat, head, tail or sed -n; the grep tool, not grep or rg; ' +
+  'the edit tool for one file, perl -pi for the same change in many. ' +
   'The shell refuses plain reads and sed -i.'
 
 // `skipAgents` takes one agent id or a list of them.
