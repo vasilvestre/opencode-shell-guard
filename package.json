@@ -1,6 +1,6 @@
 {
   "name": "@vasilvestre/opencode-shell-guard",
-  "version": "1.4.2",
+  "version": "1.4.3",
   "description": "Rewrites shell commands through rtk and stops repeated commands in OpenCode v2.",
   "keywords": [
     "opencode",

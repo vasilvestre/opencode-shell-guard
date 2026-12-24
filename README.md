@@ -29,8 +29,8 @@ stays on `grep`, unless the command has `-E` or `-F`.
 The hook reads the whole command, not only its first word: `cd x && grep -r` and
 `make; grep -n` are both rewritten, segment by segment.
 
-On the measured sessions this reaches 19 976 `grep` calls. 1 663 more keep their
-`grep` because they use a flag ripgrep does not share.
+On 53 675 shell calls from one month of sessions, 12 637 commands get at least one such
+rewrite. 6 360 more had one before 1.4.3 and now keep a `grep`, 5 895 of them with a `\|`.
 
 Two differences you must know before you install it:
 
