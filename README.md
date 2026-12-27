@@ -5,6 +5,8 @@ in OpenCode v2. One hook, `ctx.shell.hook("create.before")`, five jobs.
 
 This project is not built by the OpenCode team and is not affiliated with it in any way.
 
+Only OpenCode v2 is supported. OpenCode v1 is not.
+
 Each job exists because a sentence in `AGENTS.md` was measured and ignored. Where a
 measurement is quoted below, it comes from 24 720 shell calls in seventeen days of
 OpenCode v2 sessions.
